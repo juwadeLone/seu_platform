@@ -89,7 +89,7 @@ async function boot(){
           ${m.requires?`<p class="req small">依赖：${esc(m.requires)}</p>`:''}
           ${m.limitations?`<p class="lim small">限制：${esc(m.limitations)}</p>`:''}
           ${m.next?`<p class="next small">下一步：${esc(m.next)}</p>`:''}
-          <div class="open"><a href="${esc(m.route||('/module/'+m.id))}">${m.route?'打开当前实现 →':'查看模块入口 →'}</a></div>
+          <div class="open"><a href="${esc('/module/'+m.id)}">查看模块入口 →</a>${m.route?` <a href="${esc(m.route)}">打开当前实现 →</a>`:''}</div>
         </div>`).join('')}
     </article>`).join('');
 }
