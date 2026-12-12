@@ -16,7 +16,9 @@ from .geom_metrics import stage_bboxes, stage_points
 from .layout_import import load_primitive_map
 from .layout_synth import bounding_box
 from .model_registry import get_registry
-from .orbit_host import available as orbit_available, orbit_page, orbit_static, run_mission
+from .orbit_host import (ae9ap9_preflight, available as orbit_available,
+                         orbit_page, orbit_static, run_damage, run_mission,
+                         run_solar_event)
 from .strike import g4_presets, run_strike
 from .strike_effects import classify
 
@@ -155,6 +157,14 @@ class _Handler(BaseHTTPRequestHandler):
             with open(os.path.join(_WEB, "seu_inside.html"), "rb") as fh:
                 self._send(200, "text/html; charset=utf-8", fh.read())
             return
+        if path in ("/damage", "/damage.html"):
+            with open(os.path.join(_WEB, "damage.html"), "rb") as fh:
+                self._send(200, "text/html; charset=utf-8", fh.read())
+            return
+        if path == "/api/ae9ap9_preflight":
+            self._send(200, "application/json; charset=utf-8",
+                       json.dumps(_safe(ae9ap9_preflight()), ensure_ascii=False))
+            return
         if path.startswith("/module/"):
             with open(os.path.join(_WEB, "module.html"), "rb") as fh:
                 self._send(200, "text/html; charset=utf-8", fh.read())
@@ -184,6 +194,28 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         route = self.path.split("?", 1)[0]
+        if route == "/api/solar_event":
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                cfg = json.loads(self.rfile.read(n) or b"{}")
+                self._send(200, "application/json; charset=utf-8",
+                           json.dumps(_safe(run_solar_event(cfg)), ensure_ascii=False))
+            except Exception as exc:
+                self._send(400, "application/json; charset=utf-8",
+                           json.dumps({"error": f"{type(exc).__name__}: {exc}"},
+                                      ensure_ascii=False))
+            return
+        if route == "/api/damage":
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                cfg = json.loads(self.rfile.read(n) or b"{}")
+                self._send(200, "application/json; charset=utf-8",
+                           json.dumps(_safe(run_damage(cfg)), ensure_ascii=False))
+            except Exception as exc:
+                self._send(400, "application/json; charset=utf-8",
+                           json.dumps({"error": f"{type(exc).__name__}: {exc}"},
+                                      ensure_ascii=False))
+            return
         if route == "/oseu/api/run" and orbit_available():
             try:
                 n = int(self.headers.get("Content-Length", 0))

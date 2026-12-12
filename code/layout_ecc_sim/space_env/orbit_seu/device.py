@@ -10,7 +10,8 @@ is worse than requiring a table; see README roadmap.
 """
 import math
 from .spectra import Spectrum
-from .rates import heavy_ion_rate_per_s
+from .rates import (heavy_ion_rate_per_s, proton_rate_per_s,
+                    proton_expected_events)
 
 
 class WeibullLET:
@@ -57,7 +58,9 @@ def build_device_sigma(spec):
         return WeibullLET(w["let_threshold"], w["width"], w["shape"],
                           w["sigma_sat_cm2_per_bit"])
     if "heavy_ion_weibull_by_domain" in spec and spec["heavy_ion_weibull_by_domain"]:
-        return DomainWeibull(spec["heavy_ion_weibull_by_domain"])
+        return DomainWeibull(
+            spec["heavy_ion_weibull_by_domain"],
+            proton_tables=spec.get("proton_sigma_by_domain"))
     if "sigma_table" in spec and spec["sigma_table"]:
         from .environment import load_spectrum_file
         cols = spec.get("sigma_table_columns", {"x": 0, "y": 1})
@@ -74,12 +77,36 @@ class DomainWeibull:
     device-level rate is the sum over domains of (bits_d * rate_per_bit_d).
     Single-group 'heavy_ion_weibull' remains the fallback path.
     """
-    def __init__(self, per_domain):
+    def __init__(self, per_domain, proton_tables=None):
         self.domains = {}
         for name, v in per_domain.items():
             wb = WeibullLET(v["let_threshold"], v["width"], v["shape"],
                             v["sigma_sat_cm2_per_bit"])
             self.domains[name] = {"wb": wb, "bits": v.get("bits")}
+        self.proton_tables = {}
+        for name, spec in (proton_tables or {}).items():
+            if name not in self.domains:
+                raise ValueError(f"proton sigma table for unknown domain {name}")
+            self.proton_tables[name] = self._build_proton_table(name, spec)
+
+    @staticmethod
+    def _build_proton_table(name, spec):
+        """Build a measured proton sigma(E) table for one domain.
+
+        Accepted forms are inline arrays ``energy_mev``/``sigma_cm2_per_bit``
+        or a whitespace column file.  A single measured energy point is not
+        silently broadened into a curve.
+        """
+        if "energy_mev" in spec and "sigma_cm2_per_bit" in spec:
+            return TableSigma(spec["energy_mev"], spec["sigma_cm2_per_bit"])
+        if spec.get("file"):
+            from .environment import load_spectrum_file
+            cols = spec.get("columns") or {}
+            tab = load_spectrum_file(
+                spec["file"], x_col=cols.get("energy", 0),
+                y_col=cols.get("sigma", cols.get("diff_flux", 1)))
+            return TableSigma(tab.xs, tab.ys)
+        raise ValueError(f"proton sigma table for {name} needs inline arrays or file")
 
     def domain_sigma(self, domain, let):
         return self.domains[domain]["wb"].sigma(let)
@@ -105,6 +132,41 @@ class DomainWeibull:
         for k, d in self.domains.items():
             if d["bits"]:
                 total_dev += d["bits"] * per[k]
+        return per, total_dev
+
+    def missing_proton_domains(self):
+        return [k for k in self.domains if k not in self.proton_tables]
+
+    def proton_domain_rates_day(self, proton_spectrum):
+        """Return (per_domain /day/bit, total /day/device) for protons.
+
+        Every domain must have an explicit measured/table sigma(E).  Missing
+        domains are an error here; silently treating them as zero would
+        understate the device rate without making the assumption visible.
+        """
+        missing = self.missing_proton_domains()
+        if missing:
+            raise ValueError(
+                "missing per-domain proton sigma(E) tables for: "
+                + ", ".join(missing))
+        per = {k: proton_rate_per_s(proton_spectrum, self.proton_tables[k])
+               * 86400.0 for k in self.domains}
+        total_dev = sum(int(d["bits"] or 0) * per[k]
+                        for k, d in self.domains.items())
+        return per, total_dev
+
+    def proton_domain_expected_events(self, proton_fluence_spectrum):
+        """Per-domain and device expected events for a proton fluence."""
+        missing = self.missing_proton_domains()
+        if missing:
+            raise ValueError(
+                "missing per-domain proton sigma(E) tables for: "
+                + ", ".join(missing))
+        per = {k: proton_expected_events(
+            proton_fluence_spectrum, self.proton_tables[k])
+            for k in self.domains}
+        total_dev = sum(int(d["bits"] or 0) * per[k]
+                        for k, d in self.domains.items())
         return per, total_dev
 
     def describe(self):

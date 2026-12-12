@@ -67,6 +67,17 @@ def proton_rate_per_s(energy_spectrum, sigma_model):
     return energy_spectrum.integrate_against(lambda E: sigma_model.sigma(E))
 
 
+def proton_expected_events(energy_fluence_spectrum, sigma_model):
+    """Expected direct-ionisation events per bit for a mission/event fluence.
+
+    ``energy_fluence_spectrum`` is differential proton fluence
+    [cm^-2 MeV^-1], not flux.  The integral therefore has units of events
+    per sensitive bit and must not be converted to a per-second rate.
+    """
+    return energy_fluence_spectrum.integrate_against(
+        lambda E: sigma_model.sigma(E))
+
+
 def mission_stats(rate_per_s, duration_s):
     """Expected count and P(>=1 event) for a Poisson process."""
     mu = rate_per_s * duration_s
