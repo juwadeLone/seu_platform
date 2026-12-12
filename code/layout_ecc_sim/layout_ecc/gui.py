@@ -15,6 +15,8 @@ from .effects_coverage import build_effects_payload
 from .geom_metrics import stage_bboxes, stage_points
 from .layout_import import load_primitive_map
 from .layout_synth import bounding_box
+from .model_registry import get_registry
+from .orbit_host import available as orbit_available, orbit_page, orbit_static, run_mission
 from .strike import g4_presets, run_strike
 from .strike_effects import classify
 
@@ -117,10 +119,25 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
-        if path in ("/", "/index.html"):
+        if path in ("/", "/index.html", "/studio", "/studio.html"):
+            with open(os.path.join(_WEB, "studio.html"), "rb") as fh:
+                self._send(200, "text/html; charset=utf-8", fh.read())
+            return
+        if path in ("/strike", "/strike.html"):
             with open(os.path.join(_WEB, "index.html"), "rb") as fh:
                 self._send(200, "text/html; charset=utf-8", fh.read())
             return
+        if path in ("/orbit", "/orbit.html") and orbit_available():
+            self._send(200, "text/html; charset=utf-8", orbit_page("index.html"))
+            return
+        if path in ("/orbit3d", "/3d", "/oseu/3d.html") and orbit_available():
+            self._send(200, "text/html; charset=utf-8", orbit_page("3d.html"))
+            return
+        if path.startswith("/oseu-static/") and orbit_available():
+            body, mime = orbit_static(path[len("/oseu-static/"):])
+            if body is not None:
+                self._send(200, mime, body)
+                return
         if path in ("/sar", "/sar.html"):
             with open(os.path.join(_WEB, "sar.html"), "rb") as fh:
                 self._send(200, "text/html; charset=utf-8", fh.read())
@@ -133,10 +150,18 @@ class _Handler(BaseHTTPRequestHandler):
             with open(os.path.join(_WEB, "seu_inside.html"), "rb") as fh:
                 self._send(200, "text/html; charset=utf-8", fh.read())
             return
+        if path.startswith("/module/"):
+            with open(os.path.join(_WEB, "module.html"), "rb") as fh:
+                self._send(200, "text/html; charset=utf-8", fh.read())
+            return
         if path == "/api/effects":
             self._send(200, "application/json; charset=utf-8",
                        json.dumps(_safe(build_effects_payload()),
                                   ensure_ascii=False))
+            return
+        if path == "/api/models":
+            self._send(200, "application/json; charset=utf-8",
+                       json.dumps(_safe(get_registry()), ensure_ascii=False))
             return
         if path == "/api/layout":
             self._send(200, "application/json",
@@ -153,7 +178,19 @@ class _Handler(BaseHTTPRequestHandler):
         self._send(404, "text/plain; charset=utf-8", b"not found")
 
     def do_POST(self):
-        if self.path != "/api/strike":
+        route = self.path.split("?", 1)[0]
+        if route == "/oseu/api/run" and orbit_available():
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                cfg = json.loads(self.rfile.read(n) or b"{}")
+                self._send(200, "application/json; charset=utf-8",
+                           json.dumps(run_mission(cfg), ensure_ascii=False))
+            except Exception as exc:
+                self._send(400, "application/json; charset=utf-8",
+                           json.dumps({"error": f"{type(exc).__name__}: {exc}"},
+                                      ensure_ascii=False))
+            return
+        if route != "/api/strike":
             self._send(404, "text/plain; charset=utf-8", b"not found")
             return
         try:

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>模块入口 · SEU Platform Studio</title>
+<style>
+body{margin:0;background:#07111f;color:#e8f4ff;font:14px/1.6 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}a{color:#00e5ff;text-decoration:none}header{padding:20px 28px;border-bottom:1px solid #1d3654;background:#081525}main{max-width:980px;margin:auto;padding:26px 28px 60px}.card{background:#0d1e33;border:1px solid #1d3654;border-radius:14px;padding:18px 20px;margin-top:16px}.mut{color:#8ea8c2}.badge{border:1px solid currentColor;border-radius:999px;padding:2px 9px;font-size:12px}.implemented{color:#5eeea0}.partial{color:#00e5ff}.adapter{color:#ffd166}.planned{color:#9aa7b5}.extension{color:#b58cff}.chain{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.step{background:#102b49;border:1px solid #254866;border-radius:8px;padding:5px 9px}.warn{border-left:3px solid #ffd166;background:rgba(255,209,102,.08);padding:9px 12px;border-radius:6px;color:#ead7a8}.btn{display:inline-block;border:1px solid #24506f;border-radius:8px;padding:6px 11px;background:#0a1a2d;margin-top:10px}</style>
+</head>
+<body>
+<header><b>SEU Platform Studio</b> · 模块入口<br><a href="/">← 返回软件总览</a></header>
+<main id="app"><div class="card mut">正在读取模块注册表……</div></main>
+<script>
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function boot(){
+ const id=decodeURIComponent(location.pathname.split('/').pop()||'');
+ const data=await (await fetch('/api/models')).json();
+ let found=null,pkg=null;
+ for(const p of data.packages) for(const m of p.modules) if(m.id===id){found=m;pkg=p}
+ if(!found){document.getElementById('app').innerHTML=`<div class="card">未找到模块 <b>${esc(id)}</b>。</div>`;return}
+ const m=found, label=data.status_labels[m.status];
+ const runnable=m.route?`<a class="btn" href="${esc(m.route)}">打开当前实现 →</a>`:`<div class="warn">当前没有可运行页面。该模块只作为产品入口注册，不会生成无来源数值。</div>`;
+ document.getElementById('app').innerHTML=`
+  <div class="mut small">${esc(pkg.title)} · ${esc(pkg.spenvis_scope)}</div>
+  <h1>${esc(m.title)}</h1>
+  <div><span class="badge ${m.status}">${esc(label)}</span>${m.core?' <span class="badge partial">SEU 核心优先</span>':''}</div>
+  <div class="card"><h2>目标能力</h2><p>${esc(m.capability||'尚未定义')}</p>
+  ${m.requires?`<p><b>依赖：</b>${esc(m.requires)}</p>`:''}
+  ${m.limitations?`<p><b>当前限制：</b>${esc(m.limitations)}</p>`:''}
+  ${m.next?`<p><b>下一步：</b>${esc(m.next)}</p>`:''}
+  ${runnable}</div>
+  <div class="card"><h2>工程接口骨架</h2>
+   <div class="chain"><span class="step">mission/project input</span><span class="step">model configuration</span><span class="step">validated data source</span><span class="step">numerical engine</span><span class="step">report + hashes</span></div>
+   <p class="mut">所有后续实现都必须显式记录输入、模型版本、数据来源和输出哈希；禁止把 adapter/planned 状态静默解释为已实现。</p>
+  </div>`;
+}
+boot().catch(e=>{document.getElementById('app').innerHTML=`<div class="card">${esc(e)}</div>`});
+</script>
+</body>
+</html>

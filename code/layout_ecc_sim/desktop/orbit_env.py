@@ -15,6 +15,8 @@ import sys
 _ORBIT_PAYLOAD = None
 _TCAS_ORBIT_SEU = r"C:\Users\zhuao\tcas\code\orbit_seu"
 _CFG_REL = os.path.join("examples", "xc7vx690t_measured_meo.json")
+_VENDORED_ROOT = os.path.normpath(os.path.join(
+    os.path.dirname(__file__), "..", "space_env"))
 
 
 def _usable(lib, env):
@@ -31,13 +33,20 @@ def _roots():
     env_root  —— env_data/ 与 examples/ 所在目录
 
     解析顺序（不编造谱文件）：
-      (a) 冻结态 _MEIPASS 副本（orbit_seu_lib / orbit_seu_env）若完整
-      (b) 环境变量 ORBIT_SEU_ROOT（指向含 orbit_seu 包与 examples/ 的树）
-      (c) C:\\Users\\zhuao\\tcas\\code\\orbit_seu 若该目录存在且完整
-      (d) 清晰报错
+      (a) 仓库内置 space_env 副本（独立产品默认路径）
+      (b) 冻结态 _MEIPASS 副本（space_env 或 orbit_seu_lib/orbit_seu_env）若完整
+      (c) 环境变量 ORBIT_SEU_ROOT（指向含 orbit_seu 包与 examples/ 的树）
+      (d) C:\\Users\\zhuao\\tcas\\code\\orbit_seu 若该目录存在且完整
+      (e) 清晰报错
     """
+    if _usable(_VENDORED_ROOT, _VENDORED_ROOT):
+        return _VENDORED_ROOT, _VENDORED_ROOT, os.path.join(_VENDORED_ROOT, _CFG_REL)
+
     if getattr(sys, "frozen", False):
         base = sys._MEIPASS
+        vendored = os.path.join(base, "space_env")
+        if _usable(vendored, vendored):
+            return vendored, vendored, os.path.join(vendored, _CFG_REL)
         lib = os.path.join(base, "orbit_seu_lib")
         env = os.path.join(base, "orbit_seu_env")
         if _usable(lib, env):
@@ -63,9 +72,9 @@ def _roots():
         )
 
     raise FileNotFoundError(
-        "orbit_seu not found. Tried: (a) frozen _MEIPASS copies "
-        "(orbit_seu_lib/orbit_seu_env), (b) ORBIT_SEU_ROOT, "
-        "(c) C:\\Users\\zhuao\\tcas\\code\\orbit_seu. "
+        "orbit_seu not found. Tried: (a) vendored space_env, "
+        "(b) frozen _MEIPASS copies, (c) ORBIT_SEU_ROOT, "
+        "(d) C:\\Users\\zhuao\\tcas\\code\\orbit_seu. "
         "Set ORBIT_SEU_ROOT to a tree that contains the orbit_seu package "
         "and examples/xc7vx690t_measured_meo.json. Spectra are not invented."
     )
