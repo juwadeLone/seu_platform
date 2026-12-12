@@ -118,6 +118,24 @@ class TestMissionSolarParticles(unittest.TestCase):
         self.assertGreater(summed.ys[0], 0.0)
         self.assertGreater(summed.ys[-1], 0.0)
 
+    def test_negative_solar_exposure_is_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            flux = os.path.join(td, "flux.txt")
+            sigma = os.path.join(td, "sigma.txt")
+            with open(flux, "w") as fh:
+                fh.write("10 1e4\n100 1e2\n")
+            with open(sigma, "w") as fh:
+                fh.write("1 1e-12\n500 1e-12\n")
+            with self.assertRaisesRegex(ValueError, "exposure"):
+                run({
+                    "orbit": {"altitude_km": 500, "inclination_deg": 51.6},
+                    "mission": {"sampling": {"orbits": 1, "points_per_orbit": 8}},
+                    "environment": {"type": "files",
+                                    "solar_proton_flux_file": flux,
+                                    "solar_proton_flux_exposure_s": -300},
+                    "device": {"sigma_table": sigma, "bits": 1000},
+                })
+
     def test_mixed_heavy_and_proton_single_table_is_rejected(self):
         with tempfile.TemporaryDirectory() as td:
             heavy = os.path.join(td, "heavy.txt")

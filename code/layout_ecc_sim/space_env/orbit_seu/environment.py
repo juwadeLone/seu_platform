@@ -77,12 +77,18 @@ def demo_gcr_let_spectra(cutoff_gv, species=None, kappa=1.0,
     return out
 
 
-def load_spectrum_file(path, x_col=0, y_col=1, comment_chars="#%!;*"):
-    """Whitespace column file -> Spectrum(x, y). Comment lines and any row
-    with fewer than max(x_col,y_col)+1 numeric fields is skipped."""
+def load_spectrum_file(path, x_col=0, y_col=1, comment_chars="#%!;*",
+                       strict=False):
+    """Whitespace column file -> Spectrum(x, y).
+
+    In the legacy non-strict mode, header rows and rows with too few numeric
+    fields are skipped because some imported LET files carry prose headers.
+    Strict mode is for user-supplied two-column physics tables: every
+    non-comment, non-empty row must parse as positive x and non-negative y.
+    """
     xs, ys = [], []
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
-        for line in fh:
+        for lineno, line in enumerate(fh, 1):
             s = line.strip()
             if not s or s[0] in comment_chars:
                 continue
@@ -90,12 +96,21 @@ def load_spectrum_file(path, x_col=0, y_col=1, comment_chars="#%!;*"):
             try:
                 vals = [float(p) for p in parts]
             except ValueError:
+                if strict:
+                    raise ValueError(
+                        f"{path}:{lineno}: non-numeric table row: {s!r}")
                 continue  # header row
             if len(vals) <= max(x_col, y_col):
+                if strict:
+                    raise ValueError(
+                        f"{path}:{lineno}: table row has too few columns: {s!r}")
                 continue
             x, y = vals[x_col], vals[y_col]
             if x > 0 and y >= 0:
                 xs.append(x); ys.append(y)
+            elif strict:
+                raise ValueError(
+                    f"{path}:{lineno}: expected positive x and non-negative y: {s!r}")
     if len(xs) < 2:
         raise ValueError(f"no plottable rows found in {path}")
     order = sorted(range(len(xs)), key=lambda q: xs[q])

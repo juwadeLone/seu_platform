@@ -27,7 +27,8 @@ def _load_sigma(config, base_dir=None):
     if base_dir and not os.path.isabs(path):
         path = os.path.normpath(os.path.join(base_dir, path))
     cols = sig.get("columns") or config.get("sigma_columns") or {"energy": 0, "sigma": 1}
-    tab = load_spectrum_file(path, x_col=cols.get("energy", 0), y_col=cols.get("sigma", 1))
+    tab = load_spectrum_file(path, x_col=cols.get("energy", 0),
+                             y_col=cols.get("sigma", 1), strict=True)
     return TableSigma(tab.xs, tab.ys), {"type": "file", "path": path, "sha256": sha256_of(path)}
 
 
@@ -38,8 +39,18 @@ def run_solar_event(config, base_dir=None):
         raise ValueError("spectrum_kind must be 'flux' or 'fluence'")
     spectrum, spec_prov = load_input_spectrum(config, base_dir=base_dir)
     sigma, sigma_prov = _load_sigma(config, base_dir=base_dir)
-    bits = config.get("bits")
-    bits = int(bits) if bits else None
+    bits_raw = config.get("bits")
+    bits = None
+    if bits_raw is not None:
+        bits_float = float(bits_raw)
+        if not bits_float.is_integer():
+            raise ValueError("bits must be a positive integer when supplied")
+        bits = int(bits_float)
+    if bits is not None and bits <= 0:
+        raise ValueError("bits must be a positive integer when supplied")
+    exposure = config.get("exposure_s")
+    if exposure is not None and float(exposure) < 0:
+        raise ValueError("exposure_s must be >= 0")
     out = {
         "model": "solar_proton_event_seu_table_integral",
         "spectrum_kind": kind,

@@ -19,7 +19,7 @@ import json
 import os
 
 from .environment import load_spectrum_file, sha256_of
-from .spectra import Spectrum
+from .spectra import Spectrum, integrate_against_table
 from .stopping import ALUMINUM, SILICON, mass_stopping, transport_spectrum
 
 MEV_PER_G_TO_GY = 1.602176634e-10
@@ -55,7 +55,8 @@ def load_input_spectrum(config, base_dir=None):
     sp = load_spectrum_file(
         path,
         x_col=(config.get("columns") or {}).get("energy", 0),
-        y_col=(config.get("columns") or {}).get("value", 1))
+        y_col=(config.get("columns") or {}).get("value", 1),
+        strict=True)
     return sp, {"type": "file", "path": path, "sha256": sha256_of(path)}
 
 
@@ -97,7 +98,8 @@ def load_niel_table(config, base_dir=None):
     tab = load_spectrum_file(
         path,
         x_col=(niel.get("columns") or {}).get("energy", 0),
-        y_col=(niel.get("columns") or {}).get("niel", 1))
+        y_col=(niel.get("columns") or {}).get("niel", 1),
+        strict=True)
     return tab, {"type": "file", "path": path, "sha256": sha256_of(path)}
 
 
@@ -116,10 +118,14 @@ def run_damage(config, base_dir=None):
         raise ValueError("spectrum_kind must be 'flux' or 'fluence'")
     sp0, prov = load_input_spectrum(config, base_dir=base_dir)
     al_mil = float(config.get("al_shielding_mil") or 0.0)
+    if al_mil < 0:
+        raise ValueError("al_shielding_mil must be >= 0")
     sp = transport_protons(sp0, al_mil)
 
     transfer = integrated_energy_transfer(sp)
     duration = float(config.get("mission_duration_s") or 0.0)
+    if duration < 0:
+        raise ValueError("mission_duration_s must be >= 0")
     out = {
         "model": "proton_electronic_stopping_first_order",
         "spectrum_kind": kind,
@@ -156,7 +162,7 @@ def run_damage(config, base_dir=None):
 
     niel_tab, niel_prov = load_niel_table(config, base_dir=base_dir)
     if niel_tab is not None:
-        niel_transfer = sp.integrate_against(lambda e: niel_tab(e))
+        niel_transfer = integrate_against_table(sp, niel_tab)
         out["provenance"]["niel"] = niel_prov
         out["niel"] = {
             "units": "MeV/g" + ("/s" if kind == "flux" else ""),

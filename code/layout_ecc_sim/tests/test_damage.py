@@ -73,6 +73,50 @@ class TestDamage(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_damage({"spectrum_kind": "flux"})
 
+    def test_niel_table_does_not_leak_beyond_its_range(self):
+        out = run_damage({
+            "spectrum": {"energy_mev": [10, 100, 300], "values": [1, 1, 1]},
+            "spectrum_kind": "flux",
+            "niel": {"table": {"energy_mev": [10, 100],
+                               "values": [1e-3, 1e-3]}},
+        })
+        self.assertAlmostEqual(out["niel"]["niel_energy_transfer"], 0.09)
+
+    def test_malformed_spectrum_and_niel_files_fail_with_line_numbers(self):
+        with tempfile.NamedTemporaryFile("w", delete=False) as spec_fh:
+            spec_fh.write("10 1\nbad bad\n100 1\n")
+            spec_path = spec_fh.name
+        with tempfile.NamedTemporaryFile("w", delete=False) as niel_fh:
+            niel_fh.write("10 1e-3\nbad bad\n100 1e-3\n")
+            niel_path = niel_fh.name
+        try:
+            with self.assertRaisesRegex(ValueError, ":2:"):
+                run_damage({"spectrum_file": spec_path})
+            with self.assertRaisesRegex(ValueError, ":2:"):
+                run_damage({
+                    "spectrum": {"energy_mev": [10, 100], "values": [1, 1]},
+                    "niel": {"file": niel_path},
+                })
+        finally:
+            os.unlink(spec_path)
+            os.unlink(niel_path)
+
+    def test_niel_table_endpoints_are_inclusive(self):
+        out = run_damage({
+            "spectrum": {"energy_mev": [10, 100], "values": [1, 1]},
+            "spectrum_kind": "flux",
+            "niel": {"table": {"energy_mev": [10, 100],
+                               "values": [1e-3, 1e-3]}},
+        })
+        self.assertGreater(out["niel"]["niel_energy_transfer"], 0.0)
+
+    def test_negative_shielding_and_duration_fail(self):
+        spec = {"energy_mev": [10, 100], "values": [1, 1]}
+        with self.assertRaisesRegex(ValueError, "al_shielding_mil"):
+            run_damage({"spectrum": spec, "al_shielding_mil": -1})
+        with self.assertRaisesRegex(ValueError, "mission_duration_s"):
+            run_damage({"spectrum": spec, "mission_duration_s": -1})
+
 
 if __name__ == "__main__":
     unittest.main()

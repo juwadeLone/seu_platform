@@ -64,6 +64,9 @@ def heavy_ion_rate_per_s(let_spectrum, device):
 
 
 def proton_rate_per_s(energy_spectrum, sigma_model):
+    integrate = getattr(sigma_model, "integrate_spectrum", None)
+    if integrate is not None:
+        return integrate(energy_spectrum)
     return energy_spectrum.integrate_against(lambda E: sigma_model.sigma(E))
 
 
@@ -74,6 +77,9 @@ def proton_expected_events(energy_fluence_spectrum, sigma_model):
     [cm^-2 MeV^-1], not flux.  The integral therefore has units of events
     per sensitive bit and must not be converted to a per-second rate.
     """
+    integrate = getattr(sigma_model, "integrate_spectrum", None)
+    if integrate is not None:
+        return integrate(energy_fluence_spectrum)
     return energy_fluence_spectrum.integrate_against(
         lambda E: sigma_model.sigma(E))
 

@@ -29,7 +29,7 @@
 
 ### v1.3 第二阶段：质子、太阳事件与损伤模块的第一步
 
-- `/damage` 新增质子 TID/NIEL 页面：微分通量或注量谱 → 可选铝屏蔽 CSDA 输运 → Si 中电子阻止 TID；NIEL 只在使用者提供有出处表格时积分，不内置、不虚构 NIEL 数据。
+- `/damage` 新增质子 TID/NIEL 页面：微分通量或注量谱 → 可选铝屏蔽 CSDA 输运 → Si 中电子阻止 TID；NIEL 只在使用者提供有出处表格时积分，不内置、不虚构 NIEL 数据。普通两列表文件按严格表格解析：非注释、非空且非法的行会带行号报错；σ(E)/NIEL 表按闭区间端点积分，表外为零且不会向表外泄漏积分尾部。
 - 新增太阳质子事件 SEU 快算与 `/api/solar_event`：导入峰值通量谱时报告事件期间瞬时率/曝光期望，导入任务/事件注量谱时直接积分期望事件数；不会把 worst-week/day/5-min 谱静默摊入长期平均率。
 - `orbit_seu` 任务链也支持 `solar_proton_flux_file` 与 `solar_proton_fluence_file`，结果放在独立的 `solar_particles` 输出中；质子 σ(E) 仍必须是有出处表格。
 - `heavy_ion_weibull_by_domain` 现在可配 `proton_sigma_by_domain`；缺任一域的质子表会显式报错，不会静默按零计算。非分域单表同时配重离子 LET 谱和质子能谱时会拒绝计算，避免把同一张表的 x 轴同时当成 LET 和质子能量。

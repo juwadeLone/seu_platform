@@ -98,7 +98,8 @@ def _load_energy_spectrum(path, env, prefix):
         path,
         x_col=cols.get("energy", default_cols.get("energy", 0)),
         y_col=cols.get("value", cols.get(
-            "diff_flux", default_cols.get("diff_flux", 1))))
+            "diff_flux", default_cols.get("diff_flux", 1))),
+        strict=True)
 
 
 def run(config):
@@ -346,6 +347,8 @@ def run(config):
                         "rate_per_day_device": dev_day,
                     }
                     exposure = env.get("solar_proton_flux_exposure_s")
+                    if exposure is not None and float(exposure) < 0:
+                        raise ValueError("solar_proton_flux_exposure_s must be >= 0")
                     if exposure:
                         comp["exposure_s"] = float(exposure)
                         comp["expected_events_device_during_exposure"] = (
@@ -371,6 +374,8 @@ def run(config):
                 if bits:
                     comp["rate_per_day_device"] = r * 86400.0 * bits
                 exposure = env.get("solar_proton_flux_exposure_s")
+                if exposure is not None and float(exposure) < 0:
+                    raise ValueError("solar_proton_flux_exposure_s must be >= 0")
                 if exposure:
                     mu = r * float(exposure)
                     comp["exposure_s"] = float(exposure)

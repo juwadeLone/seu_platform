@@ -9,7 +9,7 @@ deliberately not implemented in v0.1 because getting their constants wrong
 is worse than requiring a table; see README roadmap.
 """
 import math
-from .spectra import Spectrum
+from .spectra import Spectrum, inclusive_table_value, integrate_against_table
 from .rates import (heavy_ion_rate_per_s, proton_rate_per_s,
                     proton_expected_events)
 
@@ -43,7 +43,10 @@ class TableSigma:
         self._tab = Spectrum(xs, ys)
 
     def sigma(self, x):
-        return self._tab(x)
+        return inclusive_table_value(self._tab, x)
+
+    def integrate_spectrum(self, energy_spectrum):
+        return integrate_against_table(energy_spectrum, self._tab)
 
     def describe(self):
         return (f"table sigma: {len(self._tab.xs)} points, "
@@ -104,7 +107,8 @@ class DomainWeibull:
             cols = spec.get("columns") or {}
             tab = load_spectrum_file(
                 spec["file"], x_col=cols.get("energy", 0),
-                y_col=cols.get("sigma", cols.get("diff_flux", 1)))
+                y_col=cols.get("sigma", cols.get("diff_flux", 1)),
+                strict=True)
             return TableSigma(tab.xs, tab.ys)
         raise ValueError(f"proton sigma table for {name} needs inline arrays or file")
 
