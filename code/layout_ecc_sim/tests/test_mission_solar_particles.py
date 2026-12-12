@@ -7,7 +7,8 @@ _ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "space_en
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from orbit_seu.mission import run
+from orbit_seu.mission import _sum_spectra, run
+from orbit_seu.spectra import Spectrum
 
 
 class TestMissionSolarParticles(unittest.TestCase):
@@ -109,6 +110,34 @@ class TestMissionSolarParticles(unittest.TestCase):
         self.assertAlmostEqual(
             comp["expected_events_device_during_exposure"], 4.545e-7 * 300 * 1000)
         self.assertEqual(out["rates_per_s"]["proton_total"], 0.0)
+
+    def test_summed_proton_components_keep_endpoint_values(self):
+        a = Spectrum([1.0, 10.0], [2.0, 4.0])
+        b = Spectrum([1.0, 10.0], [3.0, 5.0])
+        summed = _sum_spectra([a, b])
+        self.assertGreater(summed.ys[0], 0.0)
+        self.assertGreater(summed.ys[-1], 0.0)
+
+    def test_mixed_heavy_and_proton_single_table_is_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            heavy = os.path.join(td, "heavy.txt")
+            proton = os.path.join(td, "proton.txt")
+            sigma = os.path.join(td, "sigma.txt")
+            with open(heavy, "w") as fh:
+                fh.write("0.1 1\n100 0.1\n")
+            with open(proton, "w") as fh:
+                fh.write("10 1e4\n100 1e2\n")
+            with open(sigma, "w") as fh:
+                fh.write("1 1e-12\n500 1e-12\n")
+            with self.assertRaisesRegex(ValueError, "ambiguous"):
+                run({
+                    "orbit": {"altitude_km": 500, "inclination_deg": 51.6},
+                    "mission": {"sampling": {"orbits": 1, "points_per_orbit": 8}},
+                    "environment": {"type": "files",
+                                    "let_spectra_files": {"H": heavy},
+                                    "proton_file": proton},
+                    "device": {"sigma_table": sigma, "bits": 1000},
+                })
 
 
 if __name__ == "__main__":

@@ -36,16 +36,49 @@ def _sum_spectra(spectra):
 
     Values outside a component's tabulated range are treated as zero, which
     is the same boundary convention already used by Spectrum integration.
+    ``Spectrum.__call__`` is zero exactly at its endpoints, so use an
+    inclusive evaluator here; otherwise the outermost grid points would be
+    artificially set to zero in the summed spectrum.
     """
     spectra = list(spectra)
     if not spectra:
         return None
     if len(spectra) == 1:
         return spectra[0]
+
+    def inclusive(sp, x):
+        if x < sp.xs[0] or x > sp.xs[-1]:
+            return 0.0
+        if x == sp.xs[0]:
+            return sp.ys[0]
+        if x == sp.xs[-1]:
+            return sp.ys[-1]
+        return sp(x)
+
     lo = min(sp.xs[0] for sp in spectra)
     hi = max(sp.xs[-1] for sp in spectra)
     xs = [lo * (hi / lo) ** (k / 239.0) for k in range(240)]
-    return Spectrum(xs, [sum(sp(x) for sp in spectra) for x in xs])
+    return Spectrum(xs, [sum(inclusive(sp, x) for sp in spectra) for x in xs])
+
+
+def _nondomain_proton_sigma(dev, heavy_spectra):
+    """Validate that a non-domain device model is unambiguous for protons.
+
+    A Weibull LET model is never a proton sigma(E) model.  A bare table is
+    accepted only in a proton-only environment; if heavy-ion spectra are also
+    present, one x-axis table cannot represent both LET and proton energy.
+    """
+    if isinstance(dev, WeibullLET):
+        raise ValueError(
+            "proton spectrum given with heavy_ion_weibull: a LET Weibull "
+            "cannot be used as proton sigma(E); use measured proton tables")
+    if heavy_spectra:
+        raise ValueError(
+            "mixed heavy-ion/proton mission with one non-domain sigma_table "
+            "is ambiguous because the table x-axis cannot be both LET and "
+            "proton energy; use heavy_ion_weibull_by_domain plus complete "
+            "proton_sigma_by_domain tables, or run the proton case separately")
+    return dev
 
 
 def _load_energy_spectrum(path, env, prefix):
@@ -274,11 +307,15 @@ def run(config):
         _per_domain_rates = per_dom_day
         _per_domain_proton_rates = proton_dom_day or None
     else:
+        proton_sigma = None
+        if (proton_spectrum is not None or solar_flux_spectrum is not None
+                or solar_fluence_spectrum is not None):
+            proton_sigma = _nondomain_proton_sigma(dev, heavy_spectra)
         per_species = {}
         for name, sp in heavy_spectra.items():
             per_species[name] = heavy_ion_rate_per_s(sp, dev)
         heavy_total = sum(per_species.values())
-        proton_total = (proton_rate_per_s(proton_spectrum, dev)
+        proton_total = (proton_rate_per_s(proton_spectrum, proton_sigma)
                         if proton_spectrum is not None else 0.0)
         rate_per_bit = heavy_total + proton_total
         rate_per_device = rate_per_bit * bits if bits else None
@@ -325,7 +362,7 @@ def run(config):
         else:
             solar_particles = {"status": "computed", "components": {}}
             if solar_flux_spectrum is not None:
-                r = proton_rate_per_s(solar_flux_spectrum, dev)
+                r = proton_rate_per_s(solar_flux_spectrum, proton_sigma)
                 comp = {
                     "input_units": "differential flux, cm^-2 s^-1 MeV^-1",
                     "rate_per_s_per_bit": r,
@@ -345,7 +382,7 @@ def run(config):
                         "no exposure duration configured; reported as instantaneous rate only")
                 solar_particles["components"]["flux"] = comp
             if solar_fluence_spectrum is not None:
-                mu = proton_expected_events(solar_fluence_spectrum, dev)
+                mu = proton_expected_events(solar_fluence_spectrum, proton_sigma)
                 comp = {
                     "input_units": "differential fluence, cm^-2 MeV^-1",
                     "expected_events_per_bit": mu,
