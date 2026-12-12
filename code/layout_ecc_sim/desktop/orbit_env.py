@@ -1,8 +1,8 @@
 """orbit_seu 轨道辐射环境的桌面集成层。
 
-复用 tcas 仓库的 orbit_seu 包（与冻结基线 out_vx690t_measured 同一套代码）：
-开发态直接 import tcas 里的包；exe 冻结态用打包进去的副本
-（--add-data 到 orbit_seu_lib/ 与 orbit_seu_env/）。
+默认使用仓库内 vendored ``space_env`` 副本（与冻结基线
+out_vx690t_measured 同一套代码来源）；冻结 exe 态使用打包进去的
+``space_env``。`ORBIT_SEU_ROOT` 和旧 tcas 路径只是显式覆盖/兼容回退。
 
 不修改 orbit_seu 的任何文件；只把 config 里的相对谱文件路径改写为绝对路径，
 使 run() 与 cwd 无关。输入谱文件为冻结数据，只读。不编造谱。

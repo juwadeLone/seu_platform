@@ -1,4 +1,5 @@
 """Orbit host integration contract tests."""
+import os
 import unittest
 
 from layout_ecc.orbit_host import available, orbit_page, orbit_static
@@ -18,6 +19,12 @@ class TestOrbitHost(unittest.TestCase):
         body, mime = orbit_static("engine.js")
         self.assertEqual(mime, "application/javascript; charset=utf-8")
         self.assertIn(b"/oseu-static/", body)
+
+    def test_favicon_asset_exists(self):
+        root = os.path.normpath(os.path.join(os.path.dirname(__file__), ".."))
+        icon = os.path.join(root, "layout_ecc", "webapp", "favicon.ico")
+        self.assertTrue(os.path.isfile(icon))
+        self.assertGreater(os.path.getsize(icon), 100)
 
 
 if __name__ == "__main__":

@@ -26,7 +26,8 @@ _MIME = {".html": "text/html; charset=utf-8",
          ".css": "text/css; charset=utf-8",
          ".json": "application/json",
          ".jpg": "image/jpeg",
-         ".png": "image/png"}
+         ".png": "image/png",
+         ".ico": "image/x-icon"}
 
 _CSV = os.path.normpath(os.path.join(
     os.path.dirname(__file__), "..", "data", "layout", "p1_ooc_win",
@@ -119,6 +120,10 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?", 1)[0]
+        if path == "/favicon.ico":
+            with open(os.path.join(_WEB, "favicon.ico"), "rb") as fh:
+                self._send(200, "image/x-icon", fh.read())
+            return
         if path in ("/", "/index.html", "/studio", "/studio.html"):
             with open(os.path.join(_WEB, "studio.html"), "rb") as fh:
                 self._send(200, "text/html; charset=utf-8", fh.read())
