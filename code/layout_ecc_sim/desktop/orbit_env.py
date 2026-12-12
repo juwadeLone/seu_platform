@@ -1,8 +1,8 @@
 """orbit_seu 轨道辐射环境的桌面集成层。
 
-复用 tcas 仓库的 orbit_seu 包（与冻结基线 out_vx690t_measured 同一套代码）：
-开发态直接 import tcas 里的包；exe 冻结态用打包进去的副本
-（--add-data 到 orbit_seu_lib/ 与 orbit_seu_env/）。
+默认使用仓库内 vendored ``space_env`` 副本（与冻结基线
+out_vx690t_measured 同一套代码来源）；冻结 exe 态使用打包进去的
+``space_env``。`ORBIT_SEU_ROOT` 和旧 tcas 路径只是显式覆盖/兼容回退。
 
 不修改 orbit_seu 的任何文件；只把 config 里的相对谱文件路径改写为绝对路径，
 使 run() 与 cwd 无关。输入谱文件为冻结数据，只读。不编造谱。
@@ -15,6 +15,8 @@ import sys
 _ORBIT_PAYLOAD = None
 _TCAS_ORBIT_SEU = r"C:\Users\zhuao\tcas\code\orbit_seu"
 _CFG_REL = os.path.join("examples", "xc7vx690t_measured_meo.json")
+_VENDORED_ROOT = os.path.normpath(os.path.join(
+    os.path.dirname(__file__), "..", "space_env"))
 
 
 def _usable(lib, env):
@@ -31,13 +33,20 @@ def _roots():
     env_root  —— env_data/ 与 examples/ 所在目录
 
     解析顺序（不编造谱文件）：
-      (a) 冻结态 _MEIPASS 副本（orbit_seu_lib / orbit_seu_env）若完整
-      (b) 环境变量 ORBIT_SEU_ROOT（指向含 orbit_seu 包与 examples/ 的树）
-      (c) C:\\Users\\zhuao\\tcas\\code\\orbit_seu 若该目录存在且完整
-      (d) 清晰报错
+      (a) 仓库内置 space_env 副本（独立产品默认路径）
+      (b) 冻结态 _MEIPASS 副本（space_env 或 orbit_seu_lib/orbit_seu_env）若完整
+      (c) 环境变量 ORBIT_SEU_ROOT（指向含 orbit_seu 包与 examples/ 的树）
+      (d) C:\\Users\\zhuao\\tcas\\code\\orbit_seu 若该目录存在且完整
+      (e) 清晰报错
     """
+    if _usable(_VENDORED_ROOT, _VENDORED_ROOT):
+        return _VENDORED_ROOT, _VENDORED_ROOT, os.path.join(_VENDORED_ROOT, _CFG_REL)
+
     if getattr(sys, "frozen", False):
         base = sys._MEIPASS
+        vendored = os.path.join(base, "space_env")
+        if _usable(vendored, vendored):
+            return vendored, vendored, os.path.join(vendored, _CFG_REL)
         lib = os.path.join(base, "orbit_seu_lib")
         env = os.path.join(base, "orbit_seu_env")
         if _usable(lib, env):
@@ -63,9 +72,9 @@ def _roots():
         )
 
     raise FileNotFoundError(
-        "orbit_seu not found. Tried: (a) frozen _MEIPASS copies "
-        "(orbit_seu_lib/orbit_seu_env), (b) ORBIT_SEU_ROOT, "
-        "(c) C:\\Users\\zhuao\\tcas\\code\\orbit_seu. "
+        "orbit_seu not found. Tried: (a) vendored space_env, "
+        "(b) frozen _MEIPASS copies, (c) ORBIT_SEU_ROOT, "
+        "(d) C:\\Users\\zhuao\\tcas\\code\\orbit_seu. "
         "Set ORBIT_SEU_ROOT to a tree that contains the orbit_seu package "
         "and examples/xc7vx690t_measured_meo.json. Spectra are not invented."
     )

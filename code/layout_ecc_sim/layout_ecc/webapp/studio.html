@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SEU Platform Studio · SPENVIS-like 软件骨架</title>
+<style>
+:root{--bg:#07111f;--panel:#0c1a2d;--panel2:#10243c;--line:#1d3654;--txt:#e8f4ff;--mut:#8ea8c2;--cyan:#00e5ff;--green:#5eeea0;--amber:#ffd166;--red:#ff6b7a;--violet:#b58cff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 20% 0%,#10294a 0,#07111f 38%,#050a13 100%);color:var(--txt);font:14px/1.55 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}a{color:var(--cyan);text-decoration:none}a:hover{text-decoration:underline}
+header{padding:22px 28px 14px;border-bottom:1px solid var(--line);background:rgba(5,12,23,.72);position:sticky;top:0;z-index:5;backdrop-filter:blur(10px)}
+h1{font-size:24px;margin:0 0 4px;letter-spacing:.3px}.sub{color:var(--mut);max-width:1100px}nav{margin-top:12px;display:flex;gap:8px;flex-wrap:wrap}nav a{padding:5px 10px;border:1px solid var(--line);border-radius:999px;background:#0b1a2d;color:#c8ddec}nav a.on{color:#001018;background:var(--cyan);border-color:var(--cyan);font-weight:700}
+main{padding:22px 28px 48px;max-width:1440px;margin:auto}.grid{display:grid;gap:16px}.hero{grid-template-columns:1.4fr .8fr;align-items:stretch}.card{background:linear-gradient(180deg,rgba(18,42,70,.88),rgba(10,24,42,.92));border:1px solid var(--line);border-radius:14px;padding:16px 18px;box-shadow:0 8px 28px rgba(0,0,0,.22)}
+.card h2{font-size:18px;margin:0 0 10px}.card h3{font-size:15px;margin:14px 0 8px;color:#bfe7ff}.muted{color:var(--mut)}.small{font-size:12px}.chain{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:12px 0}.step{padding:6px 9px;border-radius:8px;background:#102b49;border:1px solid #254866;color:#dff4ff}.arrow{color:var(--cyan)}
+.kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.kpi{padding:12px;border-radius:12px;background:#091a2e;border:1px solid var(--line)}.kpi b{display:block;font-size:24px;color:var(--cyan)}.kpi span{color:var(--mut);font-size:12px}
+.launch{display:grid;grid-template-columns:repeat(5,minmax(130px,1fr));gap:12px;margin:18px 0}.launch a{display:block;padding:14px;border-radius:14px;border:1px solid var(--line);background:linear-gradient(180deg,#102743,#0a1a2e);color:var(--txt)}.launch a:hover{border-color:var(--cyan);text-decoration:none;transform:translateY(-1px)}.launch b{display:block;font-size:16px}.launch span{color:var(--mut);font-size:12px}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}.pill{border:1px solid var(--line);border-radius:999px;padding:4px 9px;background:#0a1a2d;color:var(--mut)}.pill.implemented{color:var(--green)}.pill.partial{color:var(--cyan)}.pill.adapter{color:var(--amber)}.pill.planned{color:#9aa7b5}.pill.extension{color:var(--violet)}
+.packages{grid-template-columns:repeat(2,minmax(0,1fr))}.pkg{overflow:hidden}.pkghead{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:10px}.pkghead h2{margin:0;font-size:18px}.scope{font-size:11px;color:#6f8ca7;text-align:right}.mod{border-top:1px solid rgba(45,80,116,.45);padding:10px 0}.mod:first-of-type{border-top:0}.modtop{display:flex;align-items:center;justify-content:space-between;gap:10px}.modtitle{font-weight:700}.badge{font-size:11px;border-radius:999px;padding:2px 8px;border:1px solid currentColor;white-space:nowrap}.implemented{color:var(--green)}.partial{color:var(--cyan)}.adapter{color:var(--amber)}.planned{color:#9aa7b5}.extension{color:var(--violet)}.coretag{font-size:11px;color:#07111f;background:var(--cyan);border-radius:4px;padding:1px 5px;margin-left:6px;font-weight:700}.mod p{margin:5px 0;color:#c7d9e8}.req{color:var(--amber)}.lim{color:#a89283}.next{color:#9fc3df}.open{font-size:12px}.open a{border:1px solid #24506f;border-radius:6px;padding:2px 7px;background:#0a1a2d}
+.note{border-left:3px solid var(--amber);padding:8px 12px;background:rgba(255,209,102,.07);color:#ead7a8;border-radius:6px}.footer{margin-top:22px;color:#7892aa;font-size:12px}
+@media(max-width:980px){.hero,.packages{grid-template-columns:1fr}.launch{grid-template-columns:repeat(2,1fr)}main{padding:16px}.kpis{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>SEU Platform Studio</h1>
+  <div class="sub">SPENVIS-like 本地空间环境与 FPGA 单粒子效应软件骨架。所有官方模型族都有入口；SEU 核心链优先实现，其余模块明确标记为部分实现、需外部数据或规划入口。</div>
+  <nav>
+    <a href="/" class="on">软件总览</a><a href="/orbit">轨道环境</a><a href="/strike">布局打击</a><a href="/sar">SAR 后果</a><a href="/effects">效应总览</a><a href="/seu">器件内部</a>
+  </nav>
+</header>
+<main>
+  <section class="grid hero">
+    <div class="card">
+      <h2>产品化主链</h2>
+      <div class="muted">目标不是复制 SPENVIS 的网页或数据文件，而是建立一个独立、可追溯、可验证的本地工程软件。项目式流程沿用 SPENVIS 的思想：先生成轨道/网格，再运行环境与效应模型。</div>
+      <div class="chain">
+        <span class="step">轨道/网格</span><span class="arrow">→</span>
+        <span class="step">磁场/截止</span><span class="arrow">→</span>
+        <span class="step">辐射源项</span><span class="arrow">→</span>
+        <span class="step">屏蔽输运</span><span class="arrow">→</span>
+        <span class="step">LET/剂量</span><span class="arrow">→</span>
+        <span class="step">SEU 率</span><span class="arrow">→</span>
+        <span class="step">布局/任务后果</span>
+      </div>
+      <div class="note small"><b>证据边界：</b>没有实测截面、环境数据或验证链的模块只显示为“需外部模型/数据”或“规划入口”。软件不把这些模块静默当作零，也不生成无来源的任务数值。</div>
+    </div>
+    <div class="card">
+      <h2>模块覆盖</h2>
+      <div class="kpis" id="kpis"></div>
+    </div>
+  </section>
+
+  <section class="launch">
+    <a href="/orbit"><b>轨道环境</b><span>轨道、GCR/LET、器件 SEU 率</span></a>
+    <a href="/strike"><b>布局打击</b><span>真实 Vivado 布局上的单粒子打击</span></a>
+    <a href="/sar"><b>SAR 后果</b><span>从照射到出图的单机链</span></a>
+    <a href="/effects"><b>效应总览</b><span>SEU/MCU/SET/SEFI/SEL 覆盖边界</span></a>
+    <a href="/seu"><b>器件内部</b><span>LUT/FF/BRAM 翻转机理</span></a>
+  </section>
+
+  <section class="card">
+    <h2>SPENVIS 功能地图</h2>
+    <div class="muted small">状态含义：<span class="implemented">已实现</span> = 当前可端到端运行至少一个验证案例；<span class="partial">部分实现</span> = 子集可用但限制明确；<span class="adapter">需外部模型/数据</span> = 接口存在但依赖公共模型包或实测数据；<span class="planned">规划入口</span> = 产品骨架占位；<span class="extension">平台扩展</span> = SPENVIS 之外的 FPGA/SAR 后果能力。</div>
+    <div class="toolbar" id="legend"></div>
+  </section>
+
+  <section class="grid packages" id="packages" style="margin-top:16px"></section>
+
+  <div class="footer">SEU Platform Studio v1.3.0-dev · 本地运行 · 结果必须携带输入、版本和数据哈希溯源</div>
+</main>
+<script>
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function boot(){
+  const data=await (await fetch('/api/models')).json();
+  const st=data.stats;
+  document.getElementById('kpis').innerHTML=`
+    <div class="kpi"><b>${st.packages}</b><span>SPENVIS/扩展模型包</span></div>
+    <div class="kpi"><b>${st.modules}</b><span>注册模块入口</span></div>
+    <div class="kpi"><b>${st.core_modules}</b><span>SEU 核心优先模块</span></div>
+    <div class="kpi"><b>${(st.by_status.implemented||0)+(st.by_status.extension||0)}</b><span>当前可运行功能点</span></div>`;
+  document.getElementById('legend').innerHTML=data.status_order.map(k=>`<span class="pill ${k}">${esc(data.status_labels[k])} · ${st.by_status[k]||0}</span>`).join('');
+  const root=document.getElementById('packages');
+  root.innerHTML=data.packages.map(pkg=>`
+    <article class="card pkg">
+      <div class="pkghead"><div><h2>${esc(pkg.title)}</h2><div class="muted small">${esc(pkg.summary)}</div></div><div class="scope">${esc(pkg.spenvis_scope)}</div></div>
+      ${pkg.modules.map(m=>`
+        <div class="mod">
+          <div class="modtop"><div class="modtitle">${esc(m.title)}${m.core?'<span class="coretag">核心</span>':''}</div><span class="badge ${m.status}">${esc(data.status_labels[m.status])}</span></div>
+          <p>${esc(m.capability||'')}</p>
+          ${m.requires?`<p class="req small">依赖：${esc(m.requires)}</p>`:''}
+          ${m.limitations?`<p class="lim small">限制：${esc(m.limitations)}</p>`:''}
+          ${m.next?`<p class="next small">下一步：${esc(m.next)}</p>`:''}
+          <div class="open"><a href="${esc('/module/'+m.id)}">查看模块入口 →</a>${m.route?` <a href="${esc(m.route)}">打开当前实现 →</a>`:''}</div>
+        </div>`).join('')}
+    </article>`).join('');
+}
+boot().catch(e=>{document.getElementById('packages').innerHTML=`<div class="card">${esc(e)}</div>`});
+</script>
+</body>
+</html>

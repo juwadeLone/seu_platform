@@ -12,14 +12,15 @@
     data/proton_7series_sigma_E.json           -> data/   （锚点，不是任务率）
     data/tid/README.md                         -> data/tid/
     data/rpm_grid_calibration.json             -> data/   （仅溯源展示引用）
-    layout_ecc/webapp/*                        -> layout_ecc/webapp/  （含 effects.html）
+    layout_ecc/webapp/*                        -> layout_ecc/webapp/  （含 Studio/效果/打击页面）
+    space_env/*                                -> space_env/          （vendored orbit_seu 与环境谱）
 """
 import json
 import os
 import sys
 import threading
 
-VERSION = "1.2.0"
+VERSION = "1.3.0-dev"
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _PKG_ROOT = os.path.normpath(os.path.join(_HERE, ".."))
@@ -90,7 +91,9 @@ def _make_handler(gui):
         '<div style="padding:6px 14px;font:12px \'Segoe UI\',\'Microsoft YaHei\';'
         'background:rgba(10,20,36,.92);border-bottom:1px solid #1b3350;'
         'color:#7f93ab">'
-        '<a href="/" style="color:#00e5ff;text-decoration:none">打击</a>'
+        '<a href="/" style="color:#eaf6ff;text-decoration:none">软件总览</a>'
+        '&nbsp;|&nbsp;'
+        '<a href="/strike" style="color:#00e5ff;text-decoration:none">打击</a>'
         '&nbsp;|&nbsp;'
         '<a href="/orbit" style="color:#eaf6ff;text-decoration:none">轨道</a>'
         '&nbsp;|&nbsp;'
@@ -111,7 +114,16 @@ def _make_handler(gui):
     class _DesktopHandler(gui._Handler):
         def do_GET(self):
             path = self.path.split("?", 1)[0]
-            if path in ("/", "/index.html"):
+            if path in ("/", "/index.html", "/studio", "/studio.html"):
+                web = os.path.join(os.path.dirname(gui.__file__), "webapp",
+                                   "studio.html")
+                with open(web, "r", encoding="utf-8") as fh:
+                    html = fh.read()
+                html = html.replace("__APP_VERSION__", VERSION)
+                self._send(200, "text/html; charset=utf-8",
+                           html.encode("utf-8"))
+                return
+            if path in ("/strike", "/strike.html"):
                 web = os.path.join(os.path.dirname(gui.__file__), "webapp",
                                    "index.html")
                 with open(web, "r", encoding="utf-8") as fh:

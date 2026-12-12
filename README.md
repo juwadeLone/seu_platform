@@ -12,7 +12,20 @@
 
 > **English.** An open simulation platform for space-radiation effects on an SRAM FPGA (Xilinx XC7VX690T). It goes from the orbit radiation environment (SPENVIS/CREME96 spectra, Bethe LET, 100 mil Al shielding) to per-bit upset rates (46.2 upsets/day for the whole chip in MEO; per-bit rates within 10% of the Lee et al. 2014 reference), then to where a single ion lands on a real Vivado layout and what that does to an on-board SAR image. The UI is in Chinese; every screen below is a real platform run.
 
+
 ---
+
+## v1.3 产品化骨架：SPENVIS-like Studio
+
+当前开发分支把平台从“五个演示页面”推进为 **SEU Platform Studio** 的软件骨架：
+
+- `/` 是软件总览与 SPENVIS 功能地图；`/strike` 保留原布局打击页；
+- SPENVIS 的主要模型族都有注册入口：坐标/轨道、磁场、辐射源项、屏蔽输运、辐射效应、航天器充电、大气/电离层、微流星体/碎片、辅助工具、行星环境；当前注册表包含 11 个模型包、41 个模块入口；
+- 每个模块显式标注 `已实现 / 部分实现 / 需外部模型或数据 / 规划入口 / 平台扩展`，没有模型或数据的模块不生成伪造数值；
+- `orbit_seu` 核心包与小型环境数据已 vendored 到 `code/layout_ecc_sim/space_env/`，默认运行不再依赖 sibling `tcas` 仓库或 `ORBIT_SEU_ROOT`；
+- 当前优先实现 SEU 主线：轨道/地磁截止 → GCR/LET 谱 → 屏蔽后器件截面 → SEU 率/任务概率 → FPGA 布局打击与 SAR 后果。
+
+这不是对 SPENVIS 网页或数据文件的复制，而是独立实现、用 SPENVIS 输出做对照验证的本地工程软件。大气/电离层、航天器充电、碎片、Geant4 与行星环境目前只是产品入口，不代表已经实算。
 
 ## 一条链，五个画面
 
@@ -87,25 +100,24 @@ MEO 20200 km / 55°，银河宇宙线（GCR）太阳极小，100 mil Al 屏蔽�
 
 ## 运行
 
-需要 Python 3.10+（只用标准库；原生窗口另需 `pywebview`），以及轨道计算包 **orbit_seu**（在 [juwadeLone/tcas](https://github.com/juwadeLone/tcas) 的 `code/orbit_seu`）。
+需要 Python 3.10+（核心计算只用标准库；原生窗口另需 `pywebview`）。`orbit_seu` 与环境数据已经 vendored 在仓库内，**不再需要** `ORBIT_SEU_ROOT` 或 sibling `tcas` 仓库。
 
 ```bash
-set ORBIT_SEU_ROOT=<tcas 仓库>\code\orbit_seu
 cd code/layout_ecc_sim
 python -m unittest discover -s tests
 python desktop/app.py --server-only
 ```
 
-最后一条会打印本地端口，用浏览器打开即可看到全部五个页面：`/` 打击 · `/orbit` 轨道 · `/sar` SAR · `/effects` 效应 · `/seu` 器件内部。去掉 `--server-only` 则打开原生窗口。
+最后一条会打印本地端口。浏览器打开后：`/` 软件总览 · `/orbit` 轨道 · `/strike` 打击 · `/sar` SAR · `/effects` 效应 · `/seu` 器件内部。去掉 `--server-only` 则打开原生窗口。
 
 复算整片翻转次数：
 
 ```bash
-cd "<tcas 仓库>/code/orbit_seu"
+cd code/layout_ecc_sim/space_env
 python -m orbit_seu examples/xc7vx690t_measured_meo.json -o /path/to/new-orbit-output
 ```
 
-`dist/` 与 `release/` 里的 exe 是旧版本，不含 v1.2.0 的更正，请从源码运行。
+`dist/` 与 `release/` 里的 exe 是旧版本，不含 v1.2.0/v1.3.0 的更正和产品骨架，请从源码运行。
 
 **无界面批跑**：在 `code/layout_ecc_sim` 中执行 `python -m layout_ecc.campaign --out campaign-p1`，输出固定种子的打击清单和可追溯的运行记录。默认用冻结的 MEO 快照，无需 `tcas`；实算模式见[批跑与 CI 说明](docs/campaign.md)。
 
@@ -114,8 +126,9 @@ python -m orbit_seu examples/xc7vx690t_measured_meo.json -o /path/to/new-orbit-o
 ```
 code/layout_ecc_sim/
   layout_ecc/          打击模型、效应分类、布局导入、Web 服务
-  layout_ecc/webapp/   五个页面
-  desktop/             桌面入口（pywebview）与 orbit_seu 接入
+  layout_ecc/webapp/   Studio 总览、打击、SAR、效应、器件内部页面
+  desktop/             桌面入口（pywebview）与统一模型路由
+  space_env/           vendored orbit_seu 核心包、轨道示例与环境数据
   data/                布局、截面、位数、效应表等证据文件
   out_vx690t_measured/ 现行翻转次数报告
   tests/               单元测试
@@ -124,6 +137,8 @@ docs/media/                         README 里的实跑画面（无头浏览器�
 ```
 
 ## 版本
+
+**v1.3.0-dev（2026-12）**：加入 SPENVIS-like Studio 软件总览和全模块注册表；`/` 改为产品首页，`/strike` 保留原打击页；vendored `orbit_seu` 核心链，默认摆脱外部 `tcas` 依赖；桌面打包清单改为使用仓库内 `space_env`。
 
 **v1.2.0（2026-09）**：更正整片翻转次数（0.1007 → 46.2 次/天：Lee 2014 表头单位笔误、LET 换算、屏蔽、角度归一化、离子种类五处）；重做五个页面。
 

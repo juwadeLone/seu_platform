@@ -16,9 +16,6 @@ pyinstaller --noconfirm --clean --onefile --windowed ^
   --add-data ..\..\experiments\fault_injection_1024\common\python;experiments\fault_injection_1024\common\python ^
   --add-data ..\..\experiments\fault_injection_1024\projects\P1;experiments\fault_injection_1024\projects\P1 ^
   --add-data desktop\orbit_env.py;. ^
-  --add-data C:\Users\zhuao\tcas\code\orbit_seu\orbit_seu;orbit_seu_lib\orbit_seu ^
-  --add-data C:\Users\zhuao\tcas\code\orbit_seu\env_data\spenvis_let;orbit_seu_env\env_data\spenvis_let ^
-  --add-data C:\Users\zhuao\tcas\code\orbit_seu\examples;orbit_seu_env\examples ^
-  --add-data C:\Users\zhuao\tcas\code\orbit_seu\env_data\oneill_lis_coefficients.csv;orbit_seu_lib\env_data ^
+  --add-data space_env;space_env ^
   --paths . ^
   desktop\app.py
