@@ -98,6 +98,8 @@ def _make_handler(gui):
         '<a href="/orbit" style="color:#eaf6ff;text-decoration:none">轨道</a>'
         '&nbsp;|&nbsp;'
         '<a href="/effects" style="color:#00e5ff;text-decoration:none">效应总览</a>'
+        '&nbsp;|&nbsp;'
+        '<a href="/damage" style="color:#eaf6ff;text-decoration:none">TID/NIEL</a>'
         '&nbsp;&nbsp;·&nbsp;&nbsp;'
         '<a href="/orbit3d" style="color:#00e5ff;text-decoration:none">⛶ 独立 3D 视图</a>'
         '&nbsp;&nbsp;·&nbsp;&nbsp;orbit_seu 原版界面（打包只读副本，与冻结基线同源）'
@@ -184,12 +186,21 @@ def _make_handler(gui):
                 for key in ("let_spectra_files",):
                     for k, rel in list((e.get(key) or {}).items()):
                         e[key][k] = os.path.normpath(os.path.join(env, rel))
-                if e.get("proton_file"):
-                    e["proton_file"] = os.path.normpath(
-                        os.path.join(env, e["proton_file"]))
+                for proton_key in ("proton_file", "solar_proton_flux_file",
+                                   "solar_proton_fluence_file"):
+                    if e.get(proton_key):
+                        e[proton_key] = os.path.normpath(
+                            os.path.join(env, e[proton_key]))
                 bo = e.get("coefficients_csv")
                 if bo and not os.path.isabs(bo):
                     e["coefficients_csv"] = os.path.normpath(os.path.join(env, bo))
+                devcfg = config.get("device") or {}
+                if devcfg.get("sigma_table") and not os.path.isabs(devcfg["sigma_table"]):
+                    devcfg["sigma_table"] = os.path.normpath(
+                        os.path.join(env, devcfg["sigma_table"]))
+                for spec in (devcfg.get("proton_sigma_by_domain") or {}).values():
+                    if spec.get("file") and not os.path.isabs(spec["file"]):
+                        spec["file"] = os.path.normpath(os.path.join(env, spec["file"]))
 
                 from orbit_seu.gui import _safe
                 from orbit_seu.mission import run

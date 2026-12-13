@@ -16,7 +16,8 @@ from .orbit import OrbitElements, propagate_mission
 from .magnetosphere import DipoleModel
 from .spectra import Spectrum
 from .device import build_device_sigma, WeibullLET, TableSigma
-from .rates import heavy_ion_rate_per_s, proton_rate_per_s, mission_stats
+from .rates import (heavy_ion_rate_per_s, proton_rate_per_s,
+                    proton_expected_events, mission_stats)
 from .environment import (demo_gcr_let_spectra, load_spectrum_file,
                           sha256_of, DEMO_SYNTHETIC)
 
@@ -28,6 +29,103 @@ def _cfg_get(cfg, *keys, default=None):
             return default
         node = node[k]
     return node
+
+
+def _sum_spectra(spectra):
+    """Sum independent same-unit spectra on a common logarithmic grid.
+
+    Values outside a component's tabulated range are treated as zero, which
+    is the same boundary convention already used by Spectrum integration.
+    ``Spectrum.__call__`` is zero exactly at its endpoints, so use an
+    inclusive evaluator here; otherwise the outermost grid points would be
+    artificially set to zero in the summed spectrum.
+    """
+    spectra = list(spectra)
+    if not spectra:
+        return None
+    if len(spectra) == 1:
+        return spectra[0]
+
+    def inclusive(sp, x):
+        if x < sp.xs[0] or x > sp.xs[-1]:
+            return 0.0
+        if x == sp.xs[0]:
+            return sp.ys[0]
+        if x == sp.xs[-1]:
+            return sp.ys[-1]
+        return sp(x)
+
+    lo = min(sp.xs[0] for sp in spectra)
+    hi = max(sp.xs[-1] for sp in spectra)
+    xs = [lo * (hi / lo) ** (k / 239.0) for k in range(240)]
+    return Spectrum(xs, [sum(inclusive(sp, x) for sp in spectra) for x in xs])
+
+
+def _nondomain_proton_sigma(dev, heavy_spectra):
+    """Validate that a non-domain device model is unambiguous for protons.
+
+    A Weibull LET model is never a proton sigma(E) model.  A bare table is
+    accepted only in a proton-only environment; if heavy-ion spectra are also
+    present, one x-axis table cannot represent both LET and proton energy.
+    """
+    if isinstance(dev, WeibullLET):
+        raise ValueError(
+            "proton spectrum given with heavy_ion_weibull: a LET Weibull "
+            "cannot be used as proton sigma(E); use measured proton tables")
+    if heavy_spectra:
+        raise ValueError(
+            "mixed heavy-ion/proton mission with one non-domain sigma_table "
+            "is ambiguous because the table x-axis cannot be both LET and "
+            "proton energy; use heavy_ion_weibull_by_domain plus complete "
+            "proton_sigma_by_domain tables, or run the proton case separately")
+    return dev
+
+
+def _load_energy_spectrum(path, env, prefix):
+    """Load a proton flux/fluence table and return ``(spectrum, metadata)``."""
+    file_format = env.get(prefix + "_format")
+    if file_format in ("unirad", "unirad_rows"):
+        from .spenvis_table import (
+            convert_extracted_spectrum_units, extract_row_spectrum,
+            extract_vector_spectrum, parse_bool, parse_unirad, select_block)
+        blocks = parse_unirad(path)
+        block_index = int(env.get(prefix + "_block", 0))
+        block = select_block(blocks, block_index)
+        layout = env.get(prefix + "_layout")
+        if layout is None:
+            layout = "rows" if file_format == "unirad_rows" else "vector"
+        if layout == "rows":
+            kind = "fluence" if "fluence" in prefix else "flux"
+            assume = env.get(prefix + "_assume_isotropic",
+                             env.get("assume_isotropic", False))
+            sp, meta = extract_row_spectrum(
+                block,
+                x_variable=env.get(prefix + "_x_variable", "Energy"),
+                y_variable=env.get(prefix + "_y_variable",
+                                   env.get(prefix + "_variable", "DFlux")))
+            sp, conversion = convert_extracted_spectrum_units(
+                sp, meta, kind, assume_isotropic=parse_bool(assume))
+            meta["unit_conversion"] = conversion
+            meta["block_index"] = block_index
+            return sp, meta
+        if layout != "vector":
+            raise ValueError(prefix + "_layout must be 'vector' or 'rows'")
+        sp, meta = extract_vector_spectrum(
+            block,
+            energy_meta=env.get(prefix + "_energy_meta", "ENERGY"),
+            variable=env.get(prefix + "_variable"),
+            row_index=env.get(prefix + "_row_index"))
+        meta["block_index"] = block_index
+        return sp, meta
+    cols = env.get(prefix + "_columns") or {}
+    default_cols = env.get("proton_columns") or {}
+    sp = load_spectrum_file(
+        path,
+        x_col=cols.get("energy", default_cols.get("energy", 0)),
+        y_col=cols.get("value", cols.get(
+            "diff_flux", default_cols.get("diff_flux", 1))),
+        strict=True)
+    return sp, {}
 
 
 def run(config):
@@ -71,9 +169,12 @@ def run(config):
     if isinstance(env_types, str):
         env_types = [env_types]
     provenance = {}
+    unirad_extracts = {}
     manifests = {}           # manifest.json next to imported LET files
     heavy_spectra = {}       # name -> Spectrum (LET differential)
-    proton_spectrum = None
+    proton_components = {}   # independent proton flux components
+    solar_flux_spectrum = None
+    solar_fluence_spectrum = None
     synthetic = "demo_gcr" in env_types
 
     def average_over_cutoffs(spectra_by_cutoff):
@@ -121,7 +222,7 @@ def run(config):
             specs, prov2 = build_ae9ap9_environment(config, orbit)
             provenance["ae9ap9"] = prov2
             if "trapped_p" in specs:
-                proton_spectrum = specs["trapped_p"]
+                proton_components["ae9ap9_trapped"] = specs["trapped_p"]
         elif env_type == "files":
             let_files = _cfg_get(env, "let_spectra_files", default={}) or {}
             for name, rel in let_files.items():
@@ -136,16 +237,31 @@ def run(config):
                 manifests[mpath] = man
             rel = _cfg_get(env, "proton_file", default=None)
             if rel:
-                proton_spectrum = load_spectrum_file(
-                    rel,
-                    x_col=_cfg_get(env, "proton_columns", "energy", default=0),
-                    y_col=_cfg_get(env, "proton_columns", "diff_flux",
-                                   default=1))
+                proton_components["proton_file"], xmeta = _load_energy_spectrum(
+                    rel, env, "proton")
+                if xmeta:
+                    unirad_extracts[rel] = xmeta
+                provenance[rel] = sha256_of(rel)
+            rel = _cfg_get(env, "solar_proton_flux_file", default=None)
+            if rel:
+                solar_flux_spectrum, xmeta = _load_energy_spectrum(
+                    rel, env, "solar_proton_flux")
+                if xmeta:
+                    unirad_extracts[rel] = xmeta
+                provenance[rel] = sha256_of(rel)
+            rel = _cfg_get(env, "solar_proton_fluence_file", default=None)
+            if rel:
+                solar_fluence_spectrum, xmeta = _load_energy_spectrum(
+                    rel, env, "solar_proton_fluence")
+                if xmeta:
+                    unirad_extracts[rel] = xmeta
                 provenance[rel] = sha256_of(rel)
         else:
             raise ValueError(f"unknown environment type: {env_type}")
 
-    if not heavy_spectra and proton_spectrum is None:
+    proton_spectrum = _sum_spectra(proton_components.values())
+    if (not heavy_spectra and proton_spectrum is None
+            and solar_flux_spectrum is None and solar_fluence_spectrum is None):
         raise ValueError("environment produced no spectra")
 
     # ---- chart series (for the GUI) ---------------------------------------
@@ -173,25 +289,31 @@ def run(config):
     # ---- rates ------------------------------------------------------------
     from .device import DomainWeibull
     _per_domain = None
+    _per_domain_proton_rates = None
     if isinstance(dev, DomainWeibull):
         # domain_rates_day returns /day/bit and Σ bits_d·rate_d,day.
         # rates_per_s and mission_stats expect /s; convert here.
         # Device count uses domain bits only — never divide by a separate
         # top-level device.bits (that field was a 55 Mbit placeholder).
-        if proton_spectrum is not None:
-            raise ValueError(
-                "proton spectrum given with heavy_ion_weibull_by_domain: "
-                "per-domain proton sigma(E) tables are not wired yet; run "
-                "the proton case separately with a measured sigma_table")
         per_sp_day = dev.species_domain_rates_day(heavy_spectra)
         per_dom_day, device_total_day = dev.domain_rates_day(heavy_spectra)
+        proton_dom_day, proton_device_day = {}, 0.0
+        if proton_spectrum is not None:
+            proton_dom_day, proton_device_day = dev.proton_domain_rates_day(
+                proton_spectrum)
         domain_bits = sum(int(d["bits"]) for d in dev.domains.values()
                           if d.get("bits"))
-        rate_per_device = device_total_day / 86400.0
-        rate_per_bit = ((rate_per_device / domain_bits) if domain_bits
-                        else sum(per_dom_day.values()) / 86400.0)
-        heavy_total = rate_per_bit
-        proton_total = 0.0
+        heavy_device_s = device_total_day / 86400.0
+        proton_device_s = proton_device_day / 86400.0
+        rate_per_device = heavy_device_s + proton_device_s
+        if domain_bits:
+            heavy_total = heavy_device_s / domain_bits
+            proton_total = proton_device_s / domain_bits
+            rate_per_bit = heavy_total + proton_total
+        else:
+            heavy_total = sum(per_dom_day.values()) / 86400.0
+            proton_total = sum(proton_dom_day.values()) / 86400.0
+            rate_per_bit = heavy_total + proton_total
         # per species group, same meaning as the single-group path: events/s
         # per bit (bit-weighted over domains), so x bits = device share
         per_species = {
@@ -202,24 +324,110 @@ def run(config):
         _per_domain = {}
         for name, r_day in per_dom_day.items():
             b = int(dev.domains[name]["bits"] or 0)
-            _per_domain[name] = {
+            row = {
                 "bits": b,
                 "rate_per_day_per_bit": r_day,
                 "rate_per_s_per_bit": r_day / 86400.0,
                 "rate_per_day": r_day * b,
                 "rate_per_s": r_day * b / 86400.0,
             }
+            if name in proton_dom_day:
+                rp = proton_dom_day[name]
+                row["proton_rate_per_day_per_bit"] = rp
+                row["proton_rate_per_day"] = rp * b
+                row["total_rate_per_day_per_bit"] = r_day + rp
+                row["total_rate_per_day"] = (r_day + rp) * b
+            _per_domain[name] = row
         _per_domain_rates = per_dom_day
+        _per_domain_proton_rates = proton_dom_day or None
     else:
+        proton_sigma = None
+        if (proton_spectrum is not None or solar_flux_spectrum is not None
+                or solar_fluence_spectrum is not None):
+            proton_sigma = _nondomain_proton_sigma(dev, heavy_spectra)
         per_species = {}
         for name, sp in heavy_spectra.items():
             per_species[name] = heavy_ion_rate_per_s(sp, dev)
         heavy_total = sum(per_species.values())
-        proton_total = (proton_rate_per_s(proton_spectrum, dev)
+        proton_total = (proton_rate_per_s(proton_spectrum, proton_sigma)
                         if proton_spectrum is not None else 0.0)
         rate_per_bit = heavy_total + proton_total
         rate_per_device = rate_per_bit * bits if bits else None
         _per_domain_rates = None
+
+    # Solar proton files are event/peak inputs, not a continuous quiet-time
+    # environment.  They are reported separately so a worst-week or five
+    # minute spectrum is never silently averaged over the whole mission.
+    solar_particles = {"status": "not_configured"}
+    if solar_flux_spectrum is not None or solar_fluence_spectrum is not None:
+        if isinstance(dev, DomainWeibull):
+            missing = dev.missing_proton_domains()
+            if missing:
+                solar_particles = {
+                    "status": "not_computed",
+                    "reason": "per-domain proton sigma(E) tables are not configured",
+                    "missing_domains": missing,
+                }
+            else:
+                solar_particles = {"status": "computed", "domain_resolved": True,
+                                   "components": {}}
+                if solar_flux_spectrum is not None:
+                    per_day, dev_day = dev.proton_domain_rates_day(
+                        solar_flux_spectrum)
+                    comp = {
+                        "input_units": "differential flux, cm^-2 s^-1 MeV^-1",
+                        "rate_per_day_per_bit_by_domain": per_day,
+                        "rate_per_day_device": dev_day,
+                    }
+                    exposure = env.get("solar_proton_flux_exposure_s")
+                    if exposure is not None and float(exposure) < 0:
+                        raise ValueError("solar_proton_flux_exposure_s must be >= 0")
+                    if exposure:
+                        comp["exposure_s"] = float(exposure)
+                        comp["expected_events_device_during_exposure"] = (
+                            dev_day * float(exposure) / 86400.0)
+                    solar_particles["components"]["flux"] = comp
+                if solar_fluence_spectrum is not None:
+                    per, total = dev.proton_domain_expected_events(
+                        solar_fluence_spectrum)
+                    solar_particles["components"]["fluence"] = {
+                        "input_units": "differential fluence, cm^-2 MeV^-1",
+                        "expected_events_per_bit_by_domain": per,
+                        "expected_events_device": total,
+                    }
+        else:
+            solar_particles = {"status": "computed", "components": {}}
+            if solar_flux_spectrum is not None:
+                r = proton_rate_per_s(solar_flux_spectrum, proton_sigma)
+                comp = {
+                    "input_units": "differential flux, cm^-2 s^-1 MeV^-1",
+                    "rate_per_s_per_bit": r,
+                    "rate_per_day_per_bit": r * 86400.0,
+                }
+                if bits:
+                    comp["rate_per_day_device"] = r * 86400.0 * bits
+                exposure = env.get("solar_proton_flux_exposure_s")
+                if exposure is not None and float(exposure) < 0:
+                    raise ValueError("solar_proton_flux_exposure_s must be >= 0")
+                if exposure:
+                    mu = r * float(exposure)
+                    comp["exposure_s"] = float(exposure)
+                    comp["expected_events_per_bit_during_exposure"] = mu
+                    if bits:
+                        comp["expected_events_device_during_exposure"] = mu * bits
+                else:
+                    comp["exposure_note"] = (
+                        "no exposure duration configured; reported as instantaneous rate only")
+                solar_particles["components"]["flux"] = comp
+            if solar_fluence_spectrum is not None:
+                mu = proton_expected_events(solar_fluence_spectrum, proton_sigma)
+                comp = {
+                    "input_units": "differential fluence, cm^-2 MeV^-1",
+                    "expected_events_per_bit": mu,
+                }
+                if bits:
+                    comp["expected_events_device"] = mu * bits
+                solar_particles["components"]["fluence"] = comp
 
     duration_s = (_cfg_get(config, "mission", "duration_years", default=1.0)
                   * 365.25 * 86400.0)
@@ -248,6 +456,7 @@ def run(config):
         "environment_summary": _environment_summary(heavy_spectra),
         "spectra_manifests": manifests,
         "per_domain_rates_day_per_bit": _per_domain_rates,
+        "per_domain_proton_rates_day_per_bit": _per_domain_proton_rates,
         "per_domain": _per_domain,
         "rates_per_s": {"per_species": per_species,
                         "heavy_ion_total": heavy_total,
@@ -256,6 +465,7 @@ def run(config):
                         "total_per_device": rate_per_device},
         "mission": {"duration_years": duration_s / 365.25 / 86400.0,
                     "per_bit": stats_bit, "per_device": stats_dev},
+        "solar_particles": solar_particles,
         "series": {
             "cutoff_gv_vs_time_min": cutoff_series,
             "let_spectra": _spectra_series(heavy_spectra),
@@ -264,8 +474,13 @@ def run(config):
         },
         "provenance": {"config_sha256":
                        hashlib.sha256(cfg_bytes).hexdigest(),
-                       "input_files": provenance},
-        "notes": _limitations(env_types, manifests),
+                       "input_files": provenance,
+                       "unirad_extracts": unirad_extracts},
+        "notes": _limitations(
+            env_types, manifests,
+            has_trapped_or_background_protons=proton_spectrum is not None,
+            has_solar_particles=(solar_flux_spectrum is not None
+                                 or solar_fluence_spectrum is not None)),
     }
 
 
@@ -344,7 +559,9 @@ def _spectra_series(spectra, n=50):
     return out
 
 
-def _limitations(env_types, manifests=None):
+def _limitations(env_types, manifests=None,
+                 has_trapped_or_background_protons=False,
+                 has_solar_particles=False):
     notes = [
         "Centered-dipole Størmer vertical cutoff (±20% vs multi-pole maps).",
         "First-order secular J2 propagation; no short-period terms.",
@@ -378,9 +595,17 @@ def _limitations(env_types, manifests=None):
                 f"shield {sh.get('thickness_mil')} mil "
                 f"{sh.get('material')} ({sh.get('transport')}); LET model: "
                 f"{man.get('let_model')}. Status: {man.get('status')}.")
-    notes.append("Environment is GCR only (solar minimum): solar particle "
-                 "events (CREME96 worst week/day/5-min) and trapped "
-                 "protons are not included.")
+    if not has_trapped_or_background_protons:
+        notes.append("Trapped/background proton contribution is not included.")
+    else:
+        notes.append("Trapped/background proton components are summed; the "
+                     "caller must ensure all inputs use the same flux units.")
+    if not has_solar_particles:
+        notes.append("Solar particle events (CREME96 worst week/day/5-min "
+                     "or SAPPHIRE/ESP/JPL equivalents) are not included.")
+    else:
+        notes.append("Solar proton flux/fluence is reported separately as an "
+                     "event component; it is not averaged into the quiet-time rate.")
     notes.append("Proton contribution requires a measured sigma(E) table.")
     return notes
 

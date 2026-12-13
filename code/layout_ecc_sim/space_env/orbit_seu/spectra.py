@@ -57,3 +57,39 @@ class Spectrum:
 
     def as_rows(self):
         return list(zip(self.xs, self.ys))
+
+
+def inclusive_table_value(tab, x):
+    """Evaluate a measured table inside its closed range, zero outside."""
+    if x < tab.xs[0] or x > tab.xs[-1]:
+        return 0.0
+    if x == tab.xs[0]:
+        return tab.ys[0]
+    if x == tab.xs[-1]:
+        return tab.ys[-1]
+    return tab(x)
+
+
+def integrate_against_table(spec, weight_tab):
+    """Integrate ``spec(x) * weight_tab(x)`` over the table support.
+
+    The weight table is treated as zero outside its closed endpoint range.
+    Spectrum and table endpoints are inserted as split points so the endpoint
+    value contributes on the inside of a discontinuity but does not leak as a
+    triangular tail into the outside-zero region.
+    """
+    lo_spec, hi_spec = spec.xs[0], spec.xs[-1]
+    points = set(spec.xs)
+    for x in (weight_tab.xs[0], weight_tab.xs[-1]):
+        if lo_spec <= x <= hi_spec:
+            points.add(x)
+    xs = sorted(points)
+    total = 0.0
+    for x0, x1 in zip(xs, xs[1:]):
+        mid = 0.5 * (x0 + x1)
+        if mid < weight_tab.xs[0] or mid > weight_tab.xs[-1]:
+            continue
+        y0 = inclusive_table_value(spec, x0) * inclusive_table_value(weight_tab, x0)
+        y1 = inclusive_table_value(spec, x1) * inclusive_table_value(weight_tab, x1)
+        total += 0.5 * (y0 + y1) * (x1 - x0)
+    return total

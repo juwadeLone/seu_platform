@@ -27,6 +27,18 @@
 
 这不是对 SPENVIS 网页或数据文件的复制，而是独立实现、用 SPENVIS 输出做对照验证的本地工程软件。大气/电离层、航天器充电、碎片、Geant4 与行星环境目前只是产品入口，不代表已经实算。
 
+### v1.3 第二阶段：质子、太阳事件与损伤模块的第一步
+
+- `/damage` 新增质子 TID/NIEL 页面：微分通量或注量谱 → 可选铝屏蔽 CSDA 输运 → Si 中电子阻止 TID；NIEL 只在使用者提供有出处表格时积分，不内置、不虚构 NIEL 数据。普通两列表文件按严格表格解析：非注释、非空且非法的行会带行号报错；σ(E)/NIEL 表按闭区间端点积分，表外为零且不会向表外泄漏积分尾部。
+- 新增太阳质子事件 SEU 快算与 `/api/solar_event`：导入峰值通量谱时报告事件期间瞬时率/曝光期望，导入任务/事件注量谱时直接积分期望事件数；不会把 worst-week/day/5-min 谱静默摊入长期平均率。
+- `orbit_seu` 任务链也支持 `solar_proton_flux_file` 与 `solar_proton_fluence_file`，结果放在独立的 `solar_particles` 输出中；质子 σ(E) 仍必须是有出处表格。
+- `heavy_ion_weibull_by_domain` 现在可配 `proton_sigma_by_domain`；缺任一域的质子表会显式报错，不会静默按零计算。非分域单表同时配重离子 LET 谱和质子能谱时会拒绝计算，避免把同一张表的 x 轴同时当成 LET 和质子能量。
+- 新增 SPENVIS/UNIRAD 结构化表解析器：既支持能量向量谱，也支持 `spenvis_sef.txt` / `spenvis_sefflare.txt` 的行式 `Energy`/`DFlux` 谱；行式文件必须显式选择 block，不会拼接或平均 “solar protons” 与 “solar ions H” 两个 block。方向性 `sr⁻¹` 通量默认拒绝计算，只有用户显式开启 `assume_isotropic` 才采用 4π 各向同性近似；`m⁻² → cm⁻²` 换算和该假设都会写入 provenance。
+- 新增 ESA NOM REST 适配器与 CREME96-SEP 质子谱提取边界；需要用户自己的 `NOM_API_KEY`，方向性通量的 4π 全向假设必须显式开启，不默认混淆。
+- 新增 AE9/AP9-IRENE preflight：检查外部可执行程序、工作目录和数据文件可见性；没有模型包时明确报缺，不生成通量。
+
+边界不变：这些模块是**数据驱动的第一阶段**。平台仍不内置太阳粒子谱、AE9/AP9 数据、NIEL 数据库或 SHIELDOSE-2 全几何剂量。
+
 ## 一条链，五个画面
 
 | 星载 SAR：从照射到出图 | 一颗离子打在真实布局上 |
@@ -91,8 +103,9 @@ MEO 20200 km / 55°，银河宇宙线（GCR）太阳极小，100 mil Al 屏蔽�
 
 ## 还没做的
 
-- 太阳粒子事件最恶劣情况（CREME96 最恶劣一周 / 一天 / 5 分钟）
-- 束缚质子（AP8/AP9）与质子 σ(E)；DSP、SEFI、SEL 截面；总剂量（SHIELDOSE）
+- 太阳粒子谱模型实算与置信场景（CREME96/SAPPHIRE/ESP/JPL）；当前只支持导入外部谱后的事件级计算
+- AE9/AP9 外部包端到端验收；束缚质子各向异性；有出处的分域质子 σ(E) 数据；DSP、SEFI、SEL 截面
+- 电子/重离子 TID、深度-剂量曲线和 SHIELDOSE-2 对照；有出处 NIEL 数据库
 - 完整 IRPP（目前是有效 LET 近似）；屏蔽输运目前是平台内过渡实现，标准做法是 SPENVIS 直接导出带屏蔽的 LET 谱
 - 现有能谱只对 20200 km / 55° 有效，换轨道要在 SPENVIS 重跑（平台会拒绝不匹配的轨道）
 
@@ -138,7 +151,7 @@ docs/media/                         README 里的实跑画面（无头浏览器�
 
 ## 版本
 
-**v1.3.0-dev（2026-12）**：加入 SPENVIS-like Studio 软件总览和全模块注册表；`/` 改为产品首页，`/strike` 保留原打击页；vendored `orbit_seu` 核心链，默认摆脱外部 `tcas` 依赖；桌面打包清单改为使用仓库内 `space_env`。
+**v1.3.0-dev（2026-12）**：加入 SPENVIS-like Studio 软件总览和全模块注册表；`/` 改为产品首页，`/strike` 保留原打击页；vendored `orbit_seu` 核心链，默认摆脱外部 `tcas` 依赖；桌面打包清单改为使用仓库内 `space_env`。第二阶段加入 `/damage` 质子 TID/NIEL、太阳质子事件 SEU、SPENVIS/UNIRAD 表解析和 AE9/AP9 preflight。
 
 **v1.2.0（2026-09）**：更正整片翻转次数（0.1007 → 46.2 次/天：Lee 2014 表头单位笔误、LET 换算、屏蔽、角度归一化、离子种类五处）；重做五个页面。
 

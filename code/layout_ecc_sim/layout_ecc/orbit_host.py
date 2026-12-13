@@ -22,6 +22,8 @@ _BANNER = (
     '<a href="/orbit" style="color:#eaf6ff;text-decoration:none">轨道</a>'
     '&nbsp;|&nbsp;'
     '<a href="/effects" style="color:#00e5ff;text-decoration:none">效应总览</a>'
+    '&nbsp;|&nbsp;'
+    '<a href="/damage" style="color:#eaf6ff;text-decoration:none">TID/NIEL</a>'
     '&nbsp;&nbsp;·&nbsp;&nbsp;'
     '<a href="/orbit3d" style="color:#00e5ff;text-decoration:none">⛶ 独立 3D 视图</a>'
     '</div>')
@@ -78,14 +80,49 @@ def run_mission(config):
     for key in ("let_spectra_files",):
         for k, rel in list((env.get(key) or {}).items()):
             env[key][k] = os.path.normpath(os.path.join(_SPACE_ENV, rel))
-    if env.get("proton_file"):
-        env["proton_file"] = os.path.normpath(
-            os.path.join(_SPACE_ENV, env["proton_file"]))
+    for proton_key in ("proton_file", "solar_proton_flux_file",
+                       "solar_proton_fluence_file"):
+        if env.get(proton_key):
+            env[proton_key] = os.path.normpath(
+                os.path.join(_SPACE_ENV, env[proton_key]))
     coefficients = env.get("coefficients_csv")
     if coefficients and not os.path.isabs(coefficients):
         env["coefficients_csv"] = os.path.normpath(
             os.path.join(_SPACE_ENV, coefficients))
+    device = config.get("device") or {}
+    if device.get("sigma_table") and not os.path.isabs(device["sigma_table"]):
+        device["sigma_table"] = os.path.normpath(
+            os.path.join(_SPACE_ENV, device["sigma_table"]))
+    for spec in (device.get("proton_sigma_by_domain") or {}).values():
+        if spec.get("file") and not os.path.isabs(spec["file"]):
+            spec["file"] = os.path.normpath(os.path.join(_SPACE_ENV, spec["file"]))
 
     from orbit_seu.gui import _safe
     from orbit_seu.mission import run
     return _safe(run(config))
+
+
+def _ensure_orbit_importable():
+    if _SPACE_ENV not in sys.path:
+        sys.path.append(_SPACE_ENV)
+
+
+def run_damage(config):
+    """Run the vendored proton damage calculator with repo-relative paths."""
+    _ensure_orbit_importable()
+    from orbit_seu.damage import run_damage as _run
+    return _run(config, base_dir=_SPACE_ENV)
+
+
+def run_solar_event(config):
+    """Run event-level solar-proton SEU table integration."""
+    _ensure_orbit_importable()
+    from orbit_seu.solar_event import run_solar_event as _run
+    return _run(config, base_dir=_SPACE_ENV)
+
+
+def ae9ap9_preflight(config=None):
+    """Inspect the external AE9/AP9 package configuration without running it."""
+    _ensure_orbit_importable()
+    from orbit_seu.ae9ap9_preflight import preflight
+    return preflight(config)
