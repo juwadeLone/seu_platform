@@ -82,24 +82,50 @@ def _nondomain_proton_sigma(dev, heavy_spectra):
 
 
 def _load_energy_spectrum(path, env, prefix):
-    """Load a proton flux/fluence table, optionally in UNIRAD format."""
-    if env.get(prefix + "_format") == "unirad":
-        from .spenvis_table import extract_vector_spectrum, parse_unirad
+    """Load a proton flux/fluence table and return ``(spectrum, metadata)``."""
+    file_format = env.get(prefix + "_format")
+    if file_format in ("unirad", "unirad_rows"):
+        from .spenvis_table import (
+            convert_extracted_spectrum_units, extract_row_spectrum,
+            extract_vector_spectrum, parse_bool, parse_unirad, select_block)
         blocks = parse_unirad(path)
-        block = blocks[int(env.get(prefix + "_block", 0))]
-        return extract_vector_spectrum(
+        block_index = int(env.get(prefix + "_block", 0))
+        block = select_block(blocks, block_index)
+        layout = env.get(prefix + "_layout")
+        if layout is None:
+            layout = "rows" if file_format == "unirad_rows" else "vector"
+        if layout == "rows":
+            kind = "fluence" if "fluence" in prefix else "flux"
+            assume = env.get(prefix + "_assume_isotropic",
+                             env.get("assume_isotropic", False))
+            sp, meta = extract_row_spectrum(
+                block,
+                x_variable=env.get(prefix + "_x_variable", "Energy"),
+                y_variable=env.get(prefix + "_y_variable",
+                                   env.get(prefix + "_variable", "DFlux")))
+            sp, conversion = convert_extracted_spectrum_units(
+                sp, meta, kind, assume_isotropic=parse_bool(assume))
+            meta["unit_conversion"] = conversion
+            meta["block_index"] = block_index
+            return sp, meta
+        if layout != "vector":
+            raise ValueError(prefix + "_layout must be 'vector' or 'rows'")
+        sp, meta = extract_vector_spectrum(
             block,
             energy_meta=env.get(prefix + "_energy_meta", "ENERGY"),
             variable=env.get(prefix + "_variable"),
-            row_index=env.get(prefix + "_row_index"))[0]
+            row_index=env.get(prefix + "_row_index"))
+        meta["block_index"] = block_index
+        return sp, meta
     cols = env.get(prefix + "_columns") or {}
     default_cols = env.get("proton_columns") or {}
-    return load_spectrum_file(
+    sp = load_spectrum_file(
         path,
         x_col=cols.get("energy", default_cols.get("energy", 0)),
         y_col=cols.get("value", cols.get(
             "diff_flux", default_cols.get("diff_flux", 1))),
         strict=True)
+    return sp, {}
 
 
 def run(config):
@@ -143,6 +169,7 @@ def run(config):
     if isinstance(env_types, str):
         env_types = [env_types]
     provenance = {}
+    unirad_extracts = {}
     manifests = {}           # manifest.json next to imported LET files
     heavy_spectra = {}       # name -> Spectrum (LET differential)
     proton_components = {}   # independent proton flux components
@@ -210,18 +237,24 @@ def run(config):
                 manifests[mpath] = man
             rel = _cfg_get(env, "proton_file", default=None)
             if rel:
-                proton_components["proton_file"] = _load_energy_spectrum(
+                proton_components["proton_file"], xmeta = _load_energy_spectrum(
                     rel, env, "proton")
+                if xmeta:
+                    unirad_extracts[rel] = xmeta
                 provenance[rel] = sha256_of(rel)
             rel = _cfg_get(env, "solar_proton_flux_file", default=None)
             if rel:
-                solar_flux_spectrum = _load_energy_spectrum(
+                solar_flux_spectrum, xmeta = _load_energy_spectrum(
                     rel, env, "solar_proton_flux")
+                if xmeta:
+                    unirad_extracts[rel] = xmeta
                 provenance[rel] = sha256_of(rel)
             rel = _cfg_get(env, "solar_proton_fluence_file", default=None)
             if rel:
-                solar_fluence_spectrum = _load_energy_spectrum(
+                solar_fluence_spectrum, xmeta = _load_energy_spectrum(
                     rel, env, "solar_proton_fluence")
+                if xmeta:
+                    unirad_extracts[rel] = xmeta
                 provenance[rel] = sha256_of(rel)
         else:
             raise ValueError(f"unknown environment type: {env_type}")
@@ -441,7 +474,8 @@ def run(config):
         },
         "provenance": {"config_sha256":
                        hashlib.sha256(cfg_bytes).hexdigest(),
-                       "input_files": provenance},
+                       "input_files": provenance,
+                       "unirad_extracts": unirad_extracts},
         "notes": _limitations(
             env_types, manifests,
             has_trapped_or_background_protons=proton_spectrum is not None,

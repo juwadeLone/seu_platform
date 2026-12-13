@@ -33,7 +33,7 @@
 - 新增太阳质子事件 SEU 快算与 `/api/solar_event`：导入峰值通量谱时报告事件期间瞬时率/曝光期望，导入任务/事件注量谱时直接积分期望事件数；不会把 worst-week/day/5-min 谱静默摊入长期平均率。
 - `orbit_seu` 任务链也支持 `solar_proton_flux_file` 与 `solar_proton_fluence_file`，结果放在独立的 `solar_particles` 输出中；质子 σ(E) 仍必须是有出处表格。
 - `heavy_ion_weibull_by_domain` 现在可配 `proton_sigma_by_domain`；缺任一域的质子表会显式报错，不会静默按零计算。非分域单表同时配重离子 LET 谱和质子能谱时会拒绝计算，避免把同一张表的 x 轴同时当成 LET 和质子能量。
-- 新增 SPENVIS/UNIRAD 结构化表解析器，可按变量名和行号提取 `spenvis_sef.txt` / `spenvis_sefflare.txt` 类能量向量谱；实际变量名和单位仍以导出文件为准。
+- 新增 SPENVIS/UNIRAD 结构化表解析器：既支持能量向量谱，也支持 `spenvis_sef.txt` / `spenvis_sefflare.txt` 的行式 `Energy`/`DFlux` 谱；行式文件必须显式选择 block，不会拼接或平均 “solar protons” 与 “solar ions H” 两个 block。方向性 `sr⁻¹` 通量默认拒绝计算，只有用户显式开启 `assume_isotropic` 才采用 4π 各向同性近似；`m⁻² → cm⁻²` 换算和该假设都会写入 provenance。
 - 新增 ESA NOM REST 适配器与 CREME96-SEP 质子谱提取边界；需要用户自己的 `NOM_API_KEY`，方向性通量的 4π 全向假设必须显式开启，不默认混淆。
 - 新增 AE9/AP9-IRENE preflight：检查外部可执行程序、工作目录和数据文件可见性；没有模型包时明确报缺，不生成通量。
 

@@ -157,6 +157,43 @@ class TestMissionSolarParticles(unittest.TestCase):
                     "device": {"sigma_table": sigma, "bits": 1000},
                 })
 
+    def test_solar_unirad_row_fluence_is_loaded_by_mission_chain(self):
+        sample = """'*', 9, 1, 4, 0, 3, 3, 2, 0
+'Test'
+'MOD_ABB', -1,'SEP'
+'PLT_HDR', -1,'test fluence'
+'SPECIES', -1,'H'
+'SEP_MOD', -1,'ESP-PSYCHIC total fluence'
+'Energy','MeV/n', 1,'Energy'
+'IFlux','cm!u-2!n', 1,'Integral Fluence'
+'DFlux','cm!u-2!n (MeV/n)!u-1!n', 1,'Differential Fluence'
+10.0, 1.0, 1e8
+100.0, 0.1, 1e6
+'End of File'
+"""
+        with tempfile.TemporaryDirectory() as td:
+            fluence = os.path.join(td, "fluence.txt")
+            sigma = os.path.join(td, "sigma.txt")
+            with open(fluence, "w") as fh:
+                fh.write(sample)
+            with open(sigma, "w") as fh:
+                fh.write("1 1e-12\n500 1e-12\n")
+            out = run({
+                "orbit": {"altitude_km": 500, "inclination_deg": 51.6},
+                "mission": {"duration_years": 0.1,
+                            "sampling": {"orbits": 1, "points_per_orbit": 8}},
+                "environment": {"type": "files",
+                                "solar_proton_fluence_file": fluence,
+                                "solar_proton_fluence_format": "unirad_rows"},
+                "device": {"sigma_table": sigma, "bits": 1000},
+            })
+        comp = out["solar_particles"]["components"]["fluence"]
+        self.assertAlmostEqual(comp["expected_events_per_bit"], 0.004545)
+        self.assertAlmostEqual(comp["expected_events_device"], 4.545)
+        extracts = out["provenance"]["unirad_extracts"]
+        self.assertEqual(extracts[fluence]["layout"], "rows")
+        self.assertEqual(extracts[fluence]["unit_conversion"]["factor"], 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

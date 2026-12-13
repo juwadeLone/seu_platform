@@ -117,6 +117,38 @@ class TestDamage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "mission_duration_s"):
             run_damage({"spectrum": spec, "mission_duration_s": -1})
 
+    def test_unirad_row_fluence_file_is_loaded_with_provenance(self):
+        sample = """'*', 9, 1, 4, 0, 3, 3, 3, 0
+'Test'
+'MOD_ABB', -1,'SEP'
+'PLT_HDR', -1,'test fluence'
+'SPECIES', -1,'H'
+'SEP_MOD', -1,'ESP-PSYCHIC total fluence'
+'Energy','MeV/n', 1,'Energy'
+'IFlux','cm!u-2!n', 1,'Integral Fluence'
+'DFlux','cm!u-2!n (MeV/n)!u-1!n', 1,'Differential Fluence'
+0.1, 1000.0, 2000.0
+1.0, 500.0, 200.0
+10.0, 50.0, 20.0
+'End of File'
+"""
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as fh:
+            fh.write(sample)
+            path = fh.name
+        try:
+            out = run_damage({
+                "spectrum_file": path,
+                "spectrum_file_format": "unirad_rows",
+                "spectrum_kind": "fluence",
+            })
+        finally:
+            os.unlink(path)
+        self.assertAlmostEqual(out["total_fluence_cm2"], 1980.0)
+        meta = out["provenance"]["spectrum"]["extract"]
+        self.assertEqual(meta["layout"], "rows")
+        self.assertEqual(meta["unit_conversion"]["factor"], 1.0)
+        self.assertEqual(meta["plot_header"], "test fluence")
+
 
 if __name__ == "__main__":
     unittest.main()

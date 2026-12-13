@@ -8,6 +8,7 @@ explicitly.
 """
 import csv
 import io
+import math
 
 from .spectra import Spectrum
 
@@ -172,3 +173,152 @@ def extract_vector_spectrum(block, energy_meta="ENERGY", variable=None,
         "description": var.get("description", ""),
         "energy_meta": energy_meta, "row_index": int(row_index),
     }
+
+
+def _find_row_variable(block, name):
+    """Find one scalar body variable by exact name, then unique substring."""
+    needle = str(name).strip().lower()
+    variables = block["variables"]
+    exact = [v for v in variables if v["name"].strip().lower() == needle]
+    if len(exact) == 1:
+        return exact[0]
+    partial = [v for v in variables if needle in v["name"].strip().lower()]
+    if len(partial) == 1:
+        return partial[0]
+    names = [v["name"] for v in variables]
+    raise ValueError(
+        f"need exactly one scalar variable matching {name!r}; "
+        f"exact={len(exact)}, partial={len(partial)}, variables={names}")
+
+
+def _meta_first(block, name, default=""):
+    meta = block.get("meta", {}).get(name)
+    if not meta:
+        return default
+    values = meta.get("values") or []
+    return values[0] if values else default
+
+
+def extract_row_spectrum(block, x_variable="Energy", y_variable="DFlux"):
+    """Extract a row-wise ``x, y`` spectrum from a UNIRAD/SPENVIS block.
+
+    This is the layout used by solar-particle spectrum files: every body row
+    is one energy point and both variables are scalar columns.  Unlike the
+    vector extraction used for trapped-radiation maps, no row averaging or
+    block concatenation is performed here; the caller chooses the block.
+    """
+    xv = _find_row_variable(block, x_variable)
+    yv = _find_row_variable(block, y_variable)
+    if int(xv["dimension"]) != 1 or int(yv["dimension"]) != 1:
+        raise ValueError("row-wise extraction requires scalar x/y variables")
+    rows = block["rows"]
+    if len(rows) < 2:
+        raise ValueError("row-wise spectrum needs at least two rows")
+    xi = int(xv["column_start"])
+    yi = int(yv["column_start"])
+    xs, ys = [], []
+    for row in rows:
+        xs.append(row[xi])
+        ys.append(row[yi])
+    meta = {
+        "layout": "rows",
+        "x_variable": xv["name"],
+        "y_variable": yv["name"],
+        "energy_unit": xv.get("unit", ""),
+        "unit": yv.get("unit", ""),
+        "description": yv.get("description", ""),
+        "species": str(_meta_first(block, "SPECIES", "")).strip(),
+        "plot_header": str(_meta_first(block, "PLT_HDR", "")).strip(),
+        "model_abbrev": str(_meta_first(block, "MOD_ABB", "")).strip(),
+    }
+    return Spectrum(xs, ys), meta
+
+
+def _compact_unit(unit):
+    return "".join(str(unit or "").lower().split())
+
+
+def convert_extracted_spectrum_units(spec, extract_meta, spectrum_kind,
+                                     assume_isotropic=False):
+    """Convert a row-wise SPENVIS spectrum to calculation units.
+
+    The damage/SEU calculators expect x in MeV and y in either
+    cm^-2 s^-1 MeV^-1 (flux) or cm^-2 MeV^-1 (fluence).  SPENVIS solar peak
+    flux files instead use directional units per square metre and per
+    steradian.  Area conversion m^-2 -> cm^-2 is deterministic; removing the
+    per-sr dimension is not.  Therefore a directional spectrum is rejected
+    unless ``assume_isotropic`` is true, in which case an explicit 4*pi
+    multiplier is applied and recorded in the returned provenance.
+    """
+    kind = spectrum_kind
+    if kind not in ("flux", "fluence"):
+        raise ValueError("spectrum_kind must be 'flux' or 'fluence'")
+    unit = extract_meta.get("unit", "")
+    energy_unit = extract_meta.get("energy_unit", "")
+    cu = _compact_unit(unit)
+    ce = _compact_unit(energy_unit)
+    # SPENVIS writes per-nucleon proton energies as either MeV/nuc or MeV/n.
+    if ce not in ("mev", "mev/nuc", "mev/n"):
+        raise ValueError(
+            f"unsupported extracted energy unit {energy_unit!r}; expected MeV or MeV/nuc")
+    species = str(extract_meta.get("species", "")).strip().lower()
+    if ce in ("mev/nuc", "mev/n") and species and species not in ("h", "proton"):
+        raise ValueError(
+            f"MeV/nuc spectrum species {species!r} is not a proton/H spectrum")
+
+    per_sr = ("sr!u-1!n" in cu or "sr^-1" in cu or "sr-1" in cu)
+    per_s = ("s!u-1!n" in cu or "s^-1" in cu or "s-1" in cu)
+    area_cm2 = (cu.startswith("cm!u-2!n") or cu.startswith("cm^-2")
+                or cu.startswith("cm-2"))
+    area_m2 = (cu.startswith("m!u-2!n") or cu.startswith("m^-2")
+               or cu.startswith("m-2"))
+    if not (area_cm2 or area_m2):
+        raise ValueError(f"unsupported spectral area unit in {unit!r}")
+    if kind == "flux" and not per_s:
+        raise ValueError(f"flux calculation requires per-second units, got {unit!r}")
+    if kind == "fluence" and per_s:
+        raise ValueError(f"fluence calculation cannot use per-second flux units {unit!r}")
+    if per_sr and not assume_isotropic:
+        raise ValueError(
+            "SPENVIS spectrum is directional per steradian; set "
+            "assume_isotropic=True only if you intentionally want the 4*pi "
+            "isotropic approximation")
+
+    factor = 1e-4 if area_m2 else 1.0
+    area_note = "m^-2 to cm^-2" if area_m2 else "already cm^-2"
+    angular_note = "not directional per-sr; no 4*pi applied"
+    if per_sr:
+        factor *= 4.0 * math.pi
+        angular_note = "explicit 4*pi isotropic approximation applied"
+    out_unit = "cm^-2 s^-1 MeV^-1" if kind == "flux" else "cm^-2 MeV^-1"
+    if ce in ("mev/nuc", "mev/n"):
+        out_unit = out_unit.replace("MeV^-1", "(MeV/nuc)^-1")
+    conversion = {
+        "source_unit": unit,
+        "source_energy_unit": energy_unit,
+        "output_unit": out_unit,
+        "factor": factor,
+        "area_conversion": area_note,
+        "angular_conversion": angular_note,
+        "assume_isotropic": bool(assume_isotropic),
+    }
+    return spec.scale(factor), conversion
+
+
+def select_block(blocks, index):
+    """Select an explicit non-negative block index with a useful error."""
+    try:
+        idx = int(index)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("UNIRAD block index must be an integer") from exc
+    if idx < 0 or idx >= len(blocks):
+        raise ValueError(
+            f"UNIRAD block index {idx} out of range; file has {len(blocks)} block(s)")
+    return blocks[idx]
+
+
+def parse_bool(value):
+    """Parse config booleans without treating the string ``'false'`` as true."""
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return bool(value)

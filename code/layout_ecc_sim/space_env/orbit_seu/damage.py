@@ -41,15 +41,37 @@ def load_input_spectrum(config, base_dir=None):
         raise ValueError("damage config needs spectrum or spectrum_file")
     if base_dir and not os.path.isabs(path):
         path = os.path.normpath(os.path.join(base_dir, path))
-    if config.get("spectrum_file_format") == "unirad":
-        from .spenvis_table import extract_vector_spectrum, parse_unirad
+    file_format = config.get("spectrum_file_format")
+    if file_format in ("unirad", "unirad_rows"):
+        from .spenvis_table import (
+            convert_extracted_spectrum_units, extract_row_spectrum,
+            extract_vector_spectrum, parse_bool, parse_unirad, select_block)
         blocks = parse_unirad(path)
-        block = blocks[int(config.get("unirad_block", 0))]
-        sp, meta = extract_vector_spectrum(
-            block,
-            energy_meta=config.get("unirad_energy_meta", "ENERGY"),
-            variable=config.get("unirad_variable"),
-            row_index=config.get("unirad_row_index"))
+        block_index = int(config.get("unirad_block", 0))
+        block = select_block(blocks, block_index)
+        layout = config.get("unirad_layout")
+        if layout is None:
+            layout = "rows" if file_format == "unirad_rows" else "vector"
+        if layout == "rows":
+            sp, meta = extract_row_spectrum(
+                block,
+                x_variable=config.get("unirad_x_variable", "Energy"),
+                y_variable=config.get("unirad_y_variable",
+                                      config.get("unirad_variable", "DFlux")))
+            sp, conversion = convert_extracted_spectrum_units(
+                sp, meta, config.get("spectrum_kind", "flux"),
+                assume_isotropic=parse_bool(config.get("assume_isotropic")))
+            meta["unit_conversion"] = conversion
+            meta["block_index"] = block_index
+        elif layout == "vector":
+            sp, meta = extract_vector_spectrum(
+                block,
+                energy_meta=config.get("unirad_energy_meta", "ENERGY"),
+                variable=config.get("unirad_variable"),
+                row_index=config.get("unirad_row_index"))
+            meta["block_index"] = block_index
+        else:
+            raise ValueError("unirad_layout must be 'vector' or 'rows'")
         return sp, {"type": "file", "path": path, "sha256": sha256_of(path),
                     "format": "UNIRAD/SPENVIS", "extract": meta}
     sp = load_spectrum_file(
